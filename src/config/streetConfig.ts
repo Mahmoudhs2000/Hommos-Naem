@@ -1,0 +1,160 @@
+/**
+ * Configuration for the Damascene Syrian street world, main hummus shop,
+ * model alignment, animation clips, and Arabic UI labels.
+ */
+
+export const STREET_WORLD = {
+  /** Straight drivable street length along the Z axis */
+  length: 200,
+  halfLength: 100,
+  /** Drivable asphalt width between sidewalks */
+  roadWidth: 16,
+  halfRoadWidth: 8,
+  /** Sidewalk width on each side of the road */
+  sidewalkWidth: 4.5,
+  /** Total span from west building line to east building line */
+  streetSpanHalf: 12.5,
+  /** Circular turnaround plaza radius at both street ends (z = ±100) */
+  plazaRadius: 21,
+  /** Center Damascene fountain planter radius inside each turnaround plaza */
+  fountainRadius: 2.2,
+  /** Physics wall segments around each turnaround plaza */
+  plazaWallSegments: 10,
+  /** Visual boundary wall height along outer street/plaza edges */
+  wallHeight: 2.2,
+  gravity: -22,
+} as const;
+
+export const SHOP_CONFIG = {
+  /** Main shop center sits on the West sidewalk line facing East (+X) */
+  position: [-12.5, 0, 0] as [number, number, number],
+  width: 11.5, // along Z
+  depth: 6.2, // along X (extends into -X)
+  height: 7.4,
+  /** World-space point directly in front of the open counter (used for interaction distance) */
+  counterInteractPoint: [-9.2, 0, 0] as [number, number, number],
+  signText: 'بعمرو الحمص ما اجا ناعم',
+  /** Display hummus plate spots along the shop counter */
+  counterPlatePositions: [
+    [-10.35, 1.07, -2.4],
+    [-10.35, 1.07, -1.2],
+    [-10.35, 1.07, 0.0],
+    [-10.35, 1.07, 1.2],
+    [-10.35, 1.07, 2.4],
+  ] as [number, number, number][],
+} as const;
+
+export const WORLD_MODELS = {
+  van: {
+    targetMaxSize: 4.9,
+    /** Adjust in Math.PI / 2 steps if van.glb faces a different axis */
+    forwardRotationY: 0,
+    colliderHalfExtents: [1.05, 1.05, 2.35] as [number, number, number],
+    colliderCenterY: 1.05,
+    /** Local offset to the driver's door (facing West sidewalk at spawnYaw = 0) */
+    driverDoorLocalOffset: [-1.45, 0, 0.85] as [number, number, number],
+    /** Local offset to the rear loading doors */
+    backDoorLocalOffset: [0, 0, -2.95] as [number, number, number],
+    exitFallbackOffsets: [
+      [-1.95, 0, 0.85],
+      [1.95, 0, 0.85],
+      [0, 0, -3.2],
+      [0, 0, 3.2],
+    ] as [number, number, number][],
+    /** Parked beside the man on the road right in front of the main shop */
+    spawnPosition: [-4.4, 0.05, 0.0] as [number, number, number],
+    spawnYaw: 0,
+  },
+  man: {
+    targetMaxSize: 1.82,
+    /** Adjust in Math.PI / 2 steps if man.glb faces a different axis */
+    forwardRotationY: 0,
+    colliderHalfHeight: 0.56,
+    colliderRadius: 0.34,
+    /** Starts on the sidewalk in front of the main shop counter */
+    spawnPosition: [-8.3, 0.08, 0.35] as [number, number, number],
+    spawnYaw: -Math.PI * 0.45,
+    /**
+     * Inspected updated `public/models/man.glb` (`rp_nathan_animated_003_walking`):
+     * Contains 1 animation clip: `'Take 001'` (walking).
+     * No dedicated idle or carry clip, so idle breathes subtly and carried plates
+     * attach cleanly in front of the body (one per hand).
+     */
+    animations: {
+      idle: null as string | null,
+      walk: 'Take 001' as string | null,
+      carry: null as string | null,
+      idleFallbackPattern: /idle|stand|breath/i,
+      walkFallbackPattern: /walk|take 001|run|move/i,
+      carryFallbackPattern: /carry|hold/i,
+      crossfadeDuration: 0.22,
+    },
+    /** Local offsets for carried hummus plates (one per hand) when no carry clip exists */
+    carriedPlateOffsets: [
+      [-0.29, 1.06, 0.46], // Left hand slot
+      [0.29, 1.06, 0.46], // Right hand slot
+    ] as [number, number, number][],
+    proceduralMotion: {
+      idleBreathFreq: 2.3,
+      idleBreathScale: 0.015,
+      walkBobFreq: 10.5,
+      walkBobHeight: 0.04,
+      walkSwayRoll: 0.04,
+    },
+  },
+} as const;
+
+export const WORLD_CAMERA = {
+  fov: 48,
+  near: 0.25,
+  far: 180,
+  wallClipMargin: 1.05,
+  minHeight: 1.15,
+  onFoot: {
+    distance: 6.2,
+    height: 3.0,
+    lookAtHeight: 1.38,
+    positionDamping: 6.5,
+    targetDamping: 9.0,
+  },
+  driving: {
+    distance: 9.8,
+    height: 4.35,
+    lookAtHeight: 1.55,
+    lookAheadDistance: 2.4,
+    positionDamping: 5.2,
+    targetDamping: 7.8,
+  },
+} as const;
+
+export const TOUCH_TUNING = {
+  joystickDeadzone: 0.14,
+  joystickMaxRadius: 46,
+} as const;
+
+export const STREET_TEXT = {
+  enterVan: 'اركب',
+  exitVan: 'انزل',
+  gas: 'بنزين',
+  brake: 'فرامل',
+  takePlate: 'احمل صحن',
+  returnPlate: 'رجّع للمحل',
+  loadVan: 'حمّل عالفان',
+  unloadVan: 'تفريغ',
+  handsHud: 'بالإيد',
+  vanHud: 'بالفان',
+  mustDropPlatesToast: 'حط الصحون بالأول',
+  vanFullToast: 'الفان مليان!',
+  unloadPanelTitle: 'تفريغ الفان',
+  unloadPanelHint: 'اختار الصحون يلي بدك تحملها',
+  unloadEmpty: 'الفان فاضي حالياً',
+  handsFullHint: 'إيديك مليانين',
+  confirm: 'تأكيد',
+  cancel: 'إلغاء',
+  classicPlate: 'كلاسيك',
+  pauseTitle: 'استراحة',
+  resume: 'كمّل',
+  reset: 'إعادة ضبط',
+  backToMenu: 'رجوع للقائمة',
+  pauseLabel: 'إيقاف مؤقت',
+} as const;

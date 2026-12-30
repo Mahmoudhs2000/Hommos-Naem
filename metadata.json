@@ -1,0 +1,6 @@
+{
+  "name": "حمص ناعم",
+  "description": "لعبة ثلاثية الأبعاد للموبايل لتوصيل طلبات الحمص في شوارع المدينة وقت الغروب.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

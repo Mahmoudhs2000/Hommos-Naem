@@ -1,0 +1,12 @@
+{
+  "appId": "com.hummusnaem.game",
+  "appName": "حمص ناعم",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "backgroundColor": "#1F2A44",
+    "allowMixedContent": false
+  }
+}

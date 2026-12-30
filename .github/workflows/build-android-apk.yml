@@ -1,0 +1,140 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    name: Build Debug APK (Capacitor)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Ensure Android SDK path & accept licenses
+        shell: bash
+        run: |
+          SDK_PATH="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_PATH" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_PATH" >> "$GITHUB_ENV"
+          if [ -x "$SDK_PATH/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$SDK_PATH/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          fi
+
+      - name: Install dependencies
+        shell: bash
+        run: npm install --legacy-peer-deps
+
+      - name: Ensure Capacitor 7 packages are installed
+        shell: bash
+        run: |
+          if [ ! -d "node_modules/@capacitor/android" ] || [ ! -d "node_modules/@capacitor/cli" ] || [ ! -d "node_modules/@capacitor/core" ]; then
+            npm install --legacy-peer-deps --no-audit --no-fund --save-dev @capacitor/cli@7
+            npm install --legacy-peer-deps --no-audit --no-fund @capacitor/core@7 @capacitor/android@7
+          fi
+
+      - name: Ensure capacitor.config.json exists
+        shell: bash
+        run: |
+          if [ ! -f "capacitor.config.json" ] && [ ! -f "capacitor.config.ts" ]; then
+            node -e "require('fs').writeFileSync('capacitor.config.json', JSON.stringify({ appId: 'com.hummusnaem.game', appName: 'حمص ناعم', webDir: 'dist', server: { androidScheme: 'https' }, android: { backgroundColor: '#1F2A44', allowMixedContent: false } }, null, 2) + '\n')"
+          fi
+
+      - name: Build web app
+        shell: bash
+        run: |
+          npm run build
+          test -f dist/index.html
+
+      - name: Generate Android project (if missing) & sync assets
+        shell: bash
+        run: |
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+
+      - name: Lock MainActivity to landscape orientation
+        shell: bash
+        run: |
+          python3 - << 'PY'
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          ANDROID_NS = "http://schemas.android.com/apk/res/android"
+          ET.register_namespace("android", ANDROID_NS)
+
+          manifest_path = Path("android/app/src/main/AndroidManifest.xml")
+          tree = ET.parse(manifest_path)
+          root = tree.getroot()
+          app = root.find("application")
+          if app is None:
+              raise SystemExit("No <application> tag found in AndroidManifest.xml")
+
+          attr_name = f"{{{ANDROID_NS}}}name"
+          attr_orient = f"{{{ANDROID_NS}}}screenOrientation"
+
+          activities = app.findall("activity")
+          target = next(
+              (a for a in activities if a.get(attr_name, "").endswith("MainActivity")),
+              activities[0] if activities else None,
+          )
+          if target is None:
+              raise SystemExit("No <activity> tag found in AndroidManifest.xml")
+
+          if target.get(attr_orient) != "sensorLandscape":
+              target.set(attr_orient, "sensorLandscape")
+              tree.write(manifest_path, encoding="utf-8", xml_declaration=True)
+              print("Set android:screenOrientation=sensorLandscape on MainActivity")
+          else:
+              print("screenOrientation already set to sensorLandscape")
+          PY
+
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build Debug APK
+        working-directory: android
+        shell: bash
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Prepare APK artifact
+        shell: bash
+        run: |
+          mkdir -p artifacts
+          cp android/app/build/outputs/apk/debug/app-debug.apk artifacts/hummus-naem-debug.apk
+          ls -lh artifacts/hummus-naem-debug.apk
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hummus-naem-android-apk
+          path: artifacts/hummus-naem-debug.apk
+          retention-days: 30
+          if-no-files-found: error
