@@ -6,6 +6,13 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { PALETTE } from '@/src/config/gameConfig';
 import { SHOP_CONFIG } from '@/src/config/streetConfig';
 import { TOWN_LAYOUT } from '@/src/config/townLayout';
+import {
+  buildMergedColoredGeometry,
+  type ColoredGeometryPart,
+  getSharedInstancedLambertMaterial,
+  getSharedLambertMaterial,
+  getSharedVertexLambertMaterial,
+} from '@/src/components/three/utils/perfGeometry';
 import { FarmZone } from './FarmZone';
 import { GateArchSign } from './GateArchSign';
 import { MainHummusShop } from './MainHummusShop';
@@ -53,14 +60,12 @@ const LAUNDRY_COLORS = ['#FFF1D0', '#D9482B', '#E9B44C', '#4D7EA8', '#2F7D4A', '
 const _dummy = new THREE.Object3D();
 const _color = new THREE.Color();
 
-/** Computes horizontal distance from point (px, pz) to an axis-aligned rectangle. */
 function distToAABB(px: number, pz: number, b: ZoneCullBounds): number {
   const dx = px < b.minX ? b.minX - px : px > b.maxX ? px - b.maxX : 0;
   const dz = pz < b.minZ ? b.minZ - pz : pz > b.maxZ ? pz - b.maxZ : 0;
   return Math.hypot(dx, dz);
 }
 
-/** Splits a continuous line [minZ, maxZ] by removing gap intervals [gapMin, gapMax]. */
 function splitByGaps(
   minZ: number,
   maxZ: number,
@@ -82,14 +87,11 @@ function splitByGaps(
 }
 
 /**
- * Full small-town Damascene world connecting:
- * - Main Hummus Shop & central boulevard
- * - 3 residential neighborhoods (يحمور، المنطار، حصين البحر)
- * - Hilltop old quarter (دوير الشيخ سعد) reached by a smooth sloped road
- * - Rural farm (مزرعة بيت كمونة) outside town
- *
- * Uses InstancedMesh, merged static BufferGeometry, simple box colliders,
- * fog, and throttled distance-based zone visibility culling for 60 FPS on Android.
+ * Full small-town Damascene world optimized for mid-range Android WebView:
+ * - Shared MeshLambertMaterial across all instanced & merged meshes (zero PBR cost)
+ * - Merged static sidewalks, stripes, hills, laundry ropes & ramp funnel caps
+ * - Distance-based zone culling updated every 0.25s with zero React state updates
+ * - Fixed simple box colliders for all static geometry
  */
 export function TownEnvironment({ enableShadows }: TownEnvironmentProps) {
   const m = TOWN_LAYOUT.mainRoad;
@@ -111,7 +113,6 @@ export function TownEnvironment({ enableShadows }: TownEnvironmentProps) {
     [],
   );
 
-  // Bounding rectangles for fast zero-allocation zone culling
   const zoneBounds = useMemo<Record<string, ZoneCullBounds>>(() => {
     const bounds: Record<string, ZoneCullBounds> = {
       mainStreet: {
@@ -155,7 +156,6 @@ export function TownEnvironment({ enableShadows }: TownEnvironmentProps) {
     return bounds;
   }, [m, oq, farm, perf]);
 
-  // Throttled zone visibility culling (every 0.25s, zero React state updates)
   useFrame(({ camera }, delta) => {
     zoneCheckTimerRef.current += delta;
     if (zoneCheckTimerRef.current < perf.zoneCheckIntervalSec) {
@@ -168,19 +168,17 @@ export function TownEnvironment({ enableShadows }: TownEnvironmentProps) {
     zoneGroupsRef.current.forEach((group, id) => {
       const b = zoneBounds[id];
       if (!b) return;
-      const dist = distToAABB(cx, cz, b);
-      group.visible = dist <= b.cullDist;
+      group.visible = distToAABB(cx, cz, b) <= b.cullDist;
     });
   });
 
-  // Main road boundary walls with exact openings for every neighborhood junction & farm road
   const mainSideWalls = useMemo<WallSegmentZ[]>(() => {
     const westGapsUrban: [number, number][] = [];
     const eastGapsUrban: [number, number][] = [];
     const eastGapsRural: [number, number][] = [];
 
     for (const n of TOWN_LAYOUT.neighborhoods) {
-      const openHalf = n.roadWidth / 2 + 3.2; // road + sidewalk apron
+      const openHalf = n.roadWidth / 2 + 3.2;
       const gap: [number, number] = [n.junctionZ - openHalf, n.junctionZ + openHalf];
       if (n.direction < 0) westGapsUrban.push(gap);
       else eastGapsUrban.push(gap);
@@ -195,7 +193,6 @@ export function TownEnvironment({ enableShadows }: TownEnvironmentProps) {
     splitByGaps(m.northEndZ, m.urbanSouthEndZ, eastGapsUrban).forEach(([z0, z1], i) => {
       segs.push({ key: `eu-${i}`, x: m.spanHalf + 0.6, zStart: z0, zEnd: z1, height: 2.5 });
     });
-    // Rural south extension walls/fences
     segs.push({
       key: 'wr-0',
       x: -(m.ruralHalfWidth + 1.4),
@@ -209,7 +206,25 @@ export function TownEnvironment({ enableShadows }: TownEnvironmentProps) {
     return segs;
   }, [m, farm]);
 
-  // Merged static BufferGeometry for all main-road dashed centerline stripes (1 draw call!)
+  // Merge all main-road sidewalks into 1 draw call
+  const mergedSidewalksGeo = useMemo(() => {
+    const parts: ColoredGeometryPart[] = [];
+    for (const side of [-1, 1] as const) {
+      const gaps: [number, number][] = TOWN_LAYOUT.neighborhoods
+        .filter((n) => n.direction === side)
+        .map((n) => [n.junctionZ - n.roadWidth / 2 - 2.6, n.junctionZ + n.roadWidth / 2 + 2.6]);
+      for (const [z0, z1] of splitByGaps(m.northEndZ + 2, m.urbanSouthEndZ, gaps)) {
+        parts.push({
+          geo: new THREE.PlaneGeometry(m.sidewalkWidth, z1 - z0),
+          color: PALETTE.sidewalk,
+          position: [side * (m.halfWidth + m.sidewalkWidth / 2), 0.025, (z0 + z1) / 2],
+          rotation: [-Math.PI / 2, 0, 0],
+        });
+      }
+    }
+    return buildMergedColoredGeometry(parts);
+  }, [m]);
+
   const mergedStripesGeo = useMemo(() => {
     const parts: THREE.BufferGeometry[] = [];
     for (let z = m.northEndZ + 12; z <= m.southEndZ - 10; z += 9.5) {
@@ -225,7 +240,6 @@ export function TownEnvironment({ enableShadows }: TownEnvironmentProps) {
     return merged;
   }, [m]);
 
-  // Merged distant low-poly horizon hills (1 draw call!)
   const mergedHillsGeo = useMemo(() => {
     const hillSpecs: { pos: [number, number, number]; scale: [number, number, number] }[] = [
       { pos: [-110, -8, -80], scale: [2.8, 1.8, 7.5] },
@@ -249,14 +263,6 @@ export function TownEnvironment({ enableShadows }: TownEnvironmentProps) {
     return merged;
   }, []);
 
-  useEffect(() => {
-    return () => {
-      mergedStripesGeo?.dispose();
-      mergedHillsGeo?.dispose();
-    };
-  }, [mergedStripesGeo, mergedHillsGeo]);
-
-  // Main street buildings, lamps, trees, laundry lines
   const mainLayout = useMemo(() => {
     const buildings: MainBuildingData[] = [];
     const lamps: { x: number; z: number }[] = [];
@@ -268,13 +274,10 @@ export function TownEnvironment({ enableShadows }: TownEnvironmentProps) {
       let z = m.northEndZ + 14;
       while (z < m.urbanSouthEndZ - 12) {
         const d = 11 + Math.floor(seeded(seed++) * 5);
-
-        // Leave clear gap for Main Hummus Shop on West side (z = 0)
         if (side === -1 && Math.abs(z) < SHOP_CONFIG.width * 0.5 + d * 0.65) {
           z += d * 0.55 + 4;
           continue;
         }
-        // Leave clear gap for every side neighborhood junction opening
         const blockedByJunction = TOWN_LAYOUT.neighborhoods.some(
           (n) => n.direction === side && Math.abs(z - n.junctionZ) < n.roadWidth * 0.5 + 4.8 + d * 0.55,
         );
@@ -334,7 +337,33 @@ export function TownEnvironment({ enableShadows }: TownEnvironmentProps) {
     return { buildings, lamps, trees, laundryLines };
   }, [m]);
 
-  // Rural southern road trees & fence posts
+  // Merge laundry ropes + hill ramp funnel caps into 1 draw call
+  const mergedMainExtrasGeo = useMemo(() => {
+    const parts: ColoredGeometryPart[] = mainLayout.laundryLines.map((line) => ({
+      geo: new THREE.CylinderGeometry(0.025, 0.025, 24.5, 4),
+      color: '#3A3530',
+      position: [0, line.y - 0.52, line.z],
+      rotation: [0, 0, Math.PI / 2],
+    }));
+    for (const side of [-1, 1]) {
+      parts.push({
+        geo: new THREE.BoxGeometry(6.4, 2.0, 1.3),
+        color: PALETTE.sandstoneC,
+        position: [side * (oq.rampHalfWidth + 3.2), 1.0, m.northEndZ],
+      });
+    }
+    return buildMergedColoredGeometry(parts);
+  }, [mainLayout.laundryLines, oq.rampHalfWidth, m.northEndZ]);
+
+  useEffect(() => {
+    return () => {
+      mergedSidewalksGeo?.dispose();
+      mergedStripesGeo?.dispose();
+      mergedHillsGeo?.dispose();
+      mergedMainExtrasGeo?.dispose();
+    };
+  }, [mergedSidewalksGeo, mergedStripesGeo, mergedHillsGeo, mergedMainExtrasGeo]);
+
   const ruralLayout = useMemo(() => {
     const trees: { x: number; z: number; scale: number }[] = [];
     const fencePosts: { x: number; z: number }[] = [];
@@ -520,53 +549,44 @@ export function TownEnvironment({ enableShadows }: TownEnvironmentProps) {
   const ruralLen = m.southEndZ - m.urbanSouthEndZ + 12;
   const ruralCenterZ = (m.southEndZ + m.urbanSouthEndZ) / 2 + 4;
 
+  const vertexMat = useMemo(() => getSharedVertexLambertMaterial(), []);
+  const instancedMat = useMemo(() => getSharedInstancedLambertMaterial(), []);
+  const groundMat = useMemo(() => getSharedLambertMaterial('#C89F74'), []);
+  const asphaltMat = useMemo(() => getSharedLambertMaterial(PALETTE.asphalt), []);
+  const ruralRoadMat = useMemo(() => getSharedLambertMaterial('#585450'), []);
+  const stripeMat = useMemo(() => getSharedLambertMaterial(PALETTE.chickpeaGold), []);
+  const parapetMat = useMemo(() => getSharedLambertMaterial('#8A6C56'), []);
+  const balconyMat = useMemo(() => getSharedLambertMaterial('#6D472A'), []);
+  const acMat = useMemo(() => getSharedLambertMaterial('#D9D4C8'), []);
+  const poleMat = useMemo(() => getSharedLambertMaterial(PALETTE.nightBlue), []);
+  const bulbMat = useMemo(() => getSharedLambertMaterial(PALETTE.warmBulb, { emissive: '#FFB94D', emissiveIntensity: 1.0 }), []);
+  const trunkMat = useMemo(() => getSharedLambertMaterial('#6D4C34'), []);
+  const postMat = useMemo(() => getSharedLambertMaterial('#5C3B22'), []);
+  const railMat = useMemo(() => getSharedLambertMaterial('#7B5434'), []);
+  const hillMat = useMemo(() => getSharedLambertMaterial('#C88B60'), []);
+
   return (
     <group name="syrian_small_town">
-      {/* Continuous flat physics ground plane covering the entire town base (y = 0) */}
+      {/* Continuous flat fixed physics ground */}
       <RigidBody type="fixed" colliders={false} friction={1.0}>
         <CuboidCollider args={[520, 0.5, 680]} position={[0, -0.5, 160]} />
-        <mesh position={[0, -0.06, 160]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow={enableShadows}>
+        <mesh position={[0, -0.06, 160]} rotation={[-Math.PI / 2, 0, 0]} material={groundMat} receiveShadow={enableShadows}>
           <planeGeometry args={[1100, 1400]} />
-          <meshStandardMaterial color="#C89F74" roughness={0.96} />
         </mesh>
       </RigidBody>
 
-      {/* Main urban road + rural southern continuation (ends cleanly at northEndZ = -215) */}
-      <mesh position={[0, 0.0, urbanCenterZ]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow={enableShadows}>
+      {/* Main urban road & rural southern continuation */}
+      <mesh position={[0, 0.0, urbanCenterZ]} rotation={[-Math.PI / 2, 0, 0]} material={asphaltMat} receiveShadow={enableShadows}>
         <planeGeometry args={[m.width, urbanLen]} />
-        <meshStandardMaterial color={PALETTE.asphalt} roughness={0.91} />
       </mesh>
-      <mesh position={[0, 0.002, ruralCenterZ]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow={enableShadows}>
+      <mesh position={[0, 0.002, ruralCenterZ]} rotation={[-Math.PI / 2, 0, 0]} material={ruralRoadMat} receiveShadow={enableShadows}>
         <planeGeometry args={[m.ruralHalfWidth * 2, ruralLen]} />
-        <meshStandardMaterial color="#585450" roughness={0.94} />
       </mesh>
 
-      {/* Merged dashed centerline stripes along the entire main road (1 draw call) */}
-      {mergedStripesGeo && (
-        <mesh geometry={mergedStripesGeo}>
-          <meshStandardMaterial color={PALETTE.chickpeaGold} roughness={0.84} />
-        </mesh>
-      )}
+      {mergedStripesGeo && <mesh geometry={mergedStripesGeo} material={stripeMat} />}
+      {mergedSidewalksGeo && <mesh geometry={mergedSidewalksGeo} material={vertexMat} receiveShadow={enableShadows} />}
 
-      {/* Sidewalks along the urban central road (with clean openings at junctions) */}
-      {[-1, 1].map((side) => {
-        const gaps: [number, number][] = TOWN_LAYOUT.neighborhoods
-          .filter((n) => n.direction === side)
-          .map((n) => [n.junctionZ - n.roadWidth / 2 - 2.6, n.junctionZ + n.roadWidth / 2 + 2.6]);
-        return splitByGaps(m.northEndZ + 2, m.urbanSouthEndZ, gaps).map(([z0, z1], idx) => (
-          <mesh
-            key={`msw-${side}-${idx}`}
-            position={[side * (m.halfWidth + m.sidewalkWidth / 2), 0.025, (z0 + z1) / 2]}
-            rotation={[-Math.PI / 2, 0, 0]}
-            receiveShadow={enableShadows}
-          >
-            <planeGeometry args={[m.sidewalkWidth, z1 - z0]} />
-            <meshStandardMaterial color={PALETTE.sidewalk} roughness={0.89} />
-          </mesh>
-        ));
-      })}
-
-      {/* Main road side boundary colliders (split cleanly around junctions) */}
+      {/* Fixed simple box boundary colliders */}
       <RigidBody type="fixed" colliders={false}>
         {mainSideWalls.map((seg) => {
           const len = seg.zEnd - seg.zStart;
@@ -578,26 +598,13 @@ export function TownEnvironment({ enableShadows }: TownEnvironmentProps) {
             />
           );
         })}
-        {/* Funnel walls guiding players cleanly onto the sloped hill road at northEndZ */}
-        <CuboidCollider
-          args={[3.2, 2.0, 0.7]}
-          position={[-(oq.rampHalfWidth + 3.2), 2.0, m.northEndZ]}
-        />
-        <CuboidCollider
-          args={[3.2, 2.0, 0.7]}
-          position={[oq.rampHalfWidth + 3.2, 2.0, m.northEndZ]}
-        />
-        {/* South road end cap */}
-        <CuboidCollider
-          args={[m.ruralHalfWidth + 3.0, 1.8, 0.7]}
-          position={[0, 1.8, m.southEndZ + m.ruralHalfWidth + 1.8]}
-        />
+        <CuboidCollider args={[3.2, 2.0, 0.7]} position={[-(oq.rampHalfWidth + 3.2), 2.0, m.northEndZ]} />
+        <CuboidCollider args={[3.2, 2.0, 0.7]} position={[oq.rampHalfWidth + 3.2, 2.0, m.northEndZ]} />
+        <CuboidCollider args={[m.ruralHalfWidth + 3.0, 1.8, 0.7]} position={[0, 1.8, m.southEndZ + m.ruralHalfWidth + 1.8]} />
       </RigidBody>
 
-      {/* Main Hummus Shop (always mounted & visible near spawn) */}
       <MainHummusShop enableShadows={enableShadows} />
 
-      {/* Entrance Gate Signs at all 5 town areas (readable from BOTH directions, never mirrored) */}
       {TOWN_LAYOUT.neighborhoods.map((n) => (
         <GateArchSign
           key={`gate-${n.id}`}
@@ -634,95 +641,58 @@ export function TownEnvironment({ enableShadows }: TownEnvironmentProps) {
         <instancedMesh
           ref={facadeRef}
           args={[undefined, undefined, mainLayout.buildings.length]}
+          material={instancedMat}
           castShadow={enableShadows}
           receiveShadow={enableShadows}
         >
           <boxGeometry args={[1, 1, 1]} />
-          <meshStandardMaterial roughness={0.88} metalness={0.02} />
         </instancedMesh>
-        <instancedMesh ref={parapetRef} args={[undefined, undefined, mainLayout.buildings.length]}>
+        <instancedMesh ref={parapetRef} args={[undefined, undefined, mainLayout.buildings.length]} material={parapetMat}>
           <boxGeometry args={[1, 1, 1]} />
-          <meshStandardMaterial color="#8A6C56" roughness={0.85} />
         </instancedMesh>
-        <instancedMesh ref={shutterRef} args={[undefined, undefined, mainLayout.buildings.length]}>
+        <instancedMesh ref={shutterRef} args={[undefined, undefined, mainLayout.buildings.length]} material={instancedMat}>
           <boxGeometry args={[1, 1, 1]} />
-          <meshStandardMaterial roughness={0.62} metalness={0.28} />
         </instancedMesh>
-        <instancedMesh ref={balconyRef} args={[undefined, undefined, mainLayout.buildings.length]}>
+        <instancedMesh ref={balconyRef} args={[undefined, undefined, mainLayout.buildings.length]} material={balconyMat}>
           <boxGeometry args={[1, 1, 1]} />
-          <meshStandardMaterial color="#6D472A" roughness={0.8} />
         </instancedMesh>
-        <instancedMesh ref={acRef} args={[undefined, undefined, mainLayout.buildings.length]}>
+        <instancedMesh ref={acRef} args={[undefined, undefined, mainLayout.buildings.length]} material={acMat}>
           <boxGeometry args={[1, 1, 1]} />
-          <meshStandardMaterial color="#D9D4C8" roughness={0.55} metalness={0.22} />
         </instancedMesh>
-
-        <instancedMesh ref={lampPoleRef} args={[undefined, undefined, mainLayout.lamps.length]}>
-          <cylinderGeometry args={[0.06, 0.09, 4.5, 6]} />
-          <meshStandardMaterial color={PALETTE.nightBlue} roughness={0.52} metalness={0.45} />
+        <instancedMesh ref={lampPoleRef} args={[undefined, undefined, mainLayout.lamps.length]} material={poleMat}>
+          <cylinderGeometry args={[0.06, 0.09, 4.5, 5]} />
         </instancedMesh>
-        <instancedMesh ref={lampBulbRef} args={[undefined, undefined, mainLayout.lamps.length]}>
-          <sphereGeometry args={[0.22, 6, 6]} />
-          <meshStandardMaterial color={PALETTE.warmBulb} emissive="#FFB94D" emissiveIntensity={1.5} roughness={0.2} />
+        <instancedMesh ref={lampBulbRef} args={[undefined, undefined, mainLayout.lamps.length]} material={bulbMat}>
+          <sphereGeometry args={[0.22, 5, 4]} />
         </instancedMesh>
-
-        <instancedMesh ref={trunkRef} args={[undefined, undefined, mainLayout.trees.length]}>
-          <cylinderGeometry args={[0.1, 0.14, 1.35, 6]} />
-          <meshStandardMaterial color="#6D4C34" roughness={0.92} />
+        <instancedMesh ref={trunkRef} args={[undefined, undefined, mainLayout.trees.length]} material={trunkMat}>
+          <cylinderGeometry args={[0.1, 0.14, 1.35, 5]} />
         </instancedMesh>
-        <instancedMesh ref={canopyRef} args={[undefined, undefined, mainLayout.trees.length]}>
+        <instancedMesh ref={canopyRef} args={[undefined, undefined, mainLayout.trees.length]} material={instancedMat}>
           <dodecahedronGeometry args={[0.92, 0]} />
-          <meshStandardMaterial roughness={0.86} />
         </instancedMesh>
-
-        <instancedMesh ref={laundryClothRef} args={[undefined, undefined, laundryClothsCount]}>
+        <instancedMesh ref={laundryClothRef} args={[undefined, undefined, laundryClothsCount]} material={instancedMat}>
           <boxGeometry args={[1, 1, 1]} />
-          <meshStandardMaterial roughness={0.88} />
         </instancedMesh>
-        {mainLayout.laundryLines.map((line, idx) => (
-          <mesh
-            key={`rope-${idx}`}
-            position={[0, line.y - 0.52, line.z]}
-            rotation={[0, 0, Math.PI / 2]}
-          >
-            <cylinderGeometry args={[0.025, 0.025, 24.5, 5]} />
-            <meshStandardMaterial color="#3A3530" roughness={0.9} />
-          </mesh>
-        ))}
-
-        {/* Small visual curb caps closing the hill ramp mouth */}
-        {[-1, 1].map((side) => (
-          <mesh
-            key={`funnel-${side}`}
-            position={[side * (oq.rampHalfWidth + 3.2), 1.0, m.northEndZ]}
-          >
-            <boxGeometry args={[6.4, 2.0, 1.3]} />
-            <meshStandardMaterial color={PALETTE.sandstoneC} roughness={0.88} />
-          </mesh>
-        ))}
+        {mergedMainExtrasGeo && <mesh geometry={mergedMainExtrasGeo} material={vertexMat} />}
       </group>
 
       {/* CULLED RURAL SOUTHERN ROAD VISUALS */}
       <group ref={(g) => registerZoneGroup('ruralRoad', g)}>
-        <instancedMesh ref={ruralTrunkRef} args={[undefined, undefined, ruralLayout.trees.length]}>
-          <cylinderGeometry args={[0.12, 0.16, 1.4, 6]} />
-          <meshStandardMaterial color="#6D4C34" roughness={0.92} />
+        <instancedMesh ref={ruralTrunkRef} args={[undefined, undefined, ruralLayout.trees.length]} material={trunkMat}>
+          <cylinderGeometry args={[0.12, 0.16, 1.4, 5]} />
         </instancedMesh>
-        <instancedMesh ref={ruralCanopyRef} args={[undefined, undefined, ruralLayout.trees.length]}>
+        <instancedMesh ref={ruralCanopyRef} args={[undefined, undefined, ruralLayout.trees.length]} material={instancedMat}>
           <dodecahedronGeometry args={[1.1, 0]} />
-          <meshStandardMaterial roughness={0.88} />
         </instancedMesh>
-        <instancedMesh ref={ruralPostRef} args={[undefined, undefined, ruralLayout.fencePosts.length]}>
+        <instancedMesh ref={ruralPostRef} args={[undefined, undefined, ruralLayout.fencePosts.length]} material={postMat}>
           <boxGeometry args={[0.24, 1.4, 0.24]} />
-          <meshStandardMaterial color="#5C3B22" roughness={0.9} />
         </instancedMesh>
-        <instancedMesh ref={ruralRailRef} args={[undefined, undefined, ruralLayout.fenceRails.length]}>
+        <instancedMesh ref={ruralRailRef} args={[undefined, undefined, ruralLayout.fenceRails.length]} material={railMat}>
           <boxGeometry args={[1, 1, 1]} />
-          <meshStandardMaterial color="#7B5434" roughness={0.88} />
         </instancedMesh>
       </group>
 
-      {/* 3 Residential Neighborhood Zones */}
       {TOWN_LAYOUT.neighborhoods.map((cfg) => (
         <NeighborhoodZone
           key={cfg.id}
@@ -732,18 +702,10 @@ export function TownEnvironment({ enableShadows }: TownEnvironmentProps) {
         />
       ))}
 
-      {/* Popular Old Quarter on the Hill */}
       <OldQuarterZone enableShadows={enableShadows} registerZoneGroup={registerZoneGroup} />
-
-      {/* Rural Farm Outside Town */}
       <FarmZone enableShadows={enableShadows} registerZoneGroup={registerZoneGroup} />
 
-      {/* Merged distant warm low-poly hillsides (1 draw call) */}
-      {mergedHillsGeo && (
-        <mesh geometry={mergedHillsGeo}>
-          <meshStandardMaterial color="#C88B60" roughness={0.96} />
-        </mesh>
-      )}
+      {mergedHillsGeo && <mesh geometry={mergedHillsGeo} material={hillMat} />}
     </group>
   );
 }

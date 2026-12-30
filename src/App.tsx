@@ -6,6 +6,7 @@ import { useGameStore } from '@/src/store/gameStore';
 import { resetPlayerInput } from '@/src/store/playerInput';
 import { MainMenuCanvas } from '@/src/components/three/MainMenuCanvas';
 import { HowToPlaySheet } from '@/src/components/ui/HowToPlaySheet';
+import { PerfDebugOverlay } from '@/src/components/ui/PerfDebugOverlay';
 import { RotateOverlay } from '@/src/components/ui/RotateOverlay';
 import { SettingsSheet } from '@/src/components/ui/SettingsSheet';
 import { ArenaScreen } from '@/src/screens/ArenaScreen';
@@ -100,6 +101,9 @@ export default function App() {
 
       {/* Landscape-first orientation prompt on portrait phones */}
       <RotateOverlay />
+
+      {/* Toggleable performance metrics overlay */}
+      <PerfDebugOverlay />
     </div>
   );
 }

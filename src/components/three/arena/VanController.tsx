@@ -1,6 +1,6 @@
-import { Suspense, useEffect, useRef } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { CuboidCollider, type RapierRigidBody, RigidBody } from '@react-three/rapier';
+import { CuboidCollider, type RapierRigidBody, RigidBody, useRapier } from '@react-three/rapier';
 import * as THREE from 'three';
 import { MODEL_PATHS } from '@/src/config/assets';
 import { getDifficultyConfig } from '@/src/config/difficulty';
@@ -14,6 +14,7 @@ import {
 } from '@/src/config/townLayout';
 import { useGameStore } from '@/src/store/gameStore';
 import { getDrivingInput, playerInput } from '@/src/store/playerInput';
+import { BlobShadow } from '@/src/components/three/BlobShadow';
 import { ModelErrorBoundary } from '@/src/components/three/ModelErrorBoundary';
 import { PlaceholderVan } from '@/src/components/three/PlaceholderVan';
 import { ArenaVanModel } from './ArenaModel';
@@ -59,6 +60,10 @@ function findSafeExitSpot(
 }
 
 export function VanController({ enableShadows, runtimeRefs }: VanControllerProps) {
+  const { rapier } = useRapier();
+  const [initialBodyType] = useState<'fixed' | 'dynamic'>(() =>
+    useGameStore.getState().playerMode === 'driving' ? 'dynamic' : 'fixed',
+  );
   const rigidBodyRef = useRef<RapierRigidBody>(null);
   const chassisRef = useRef<THREE.Group>(null);
   const speedRef = useRef(0);
@@ -69,9 +74,37 @@ export function VanController({ enableShadows, runtimeRefs }: VanControllerProps
   const lastResetRef = useRef(0);
   const stuckTimerRef = useRef(0);
   const lastStuckRef = useRef(false);
-  const lastGravityScaleRef = useRef(1);
+  const lastGravityScaleRef = useRef(initialBodyType === 'fixed' ? 0 : 1);
+  const isFixedRef = useRef(initialBodyType === 'fixed');
+  const wasParkedRef = useRef(initialBodyType === 'fixed');
   const turboChargeRef = useRef(1); // 0..1
   const turboGraceTimerRef = useRef(0);
+
+  const lockVanFixed = useCallback(
+    (rb: RapierRigidBody) => {
+      rb.setLinvel({ x: 0, y: 0, z: 0 }, false);
+      rb.setAngvel({ x: 0, y: 0, z: 0 }, false);
+      rb.setBodyType(rapier.RigidBodyType.Fixed, false);
+      isFixedRef.current = true;
+      wasParkedRef.current = true;
+      lastGravityScaleRef.current = 0;
+    },
+    [rapier],
+  );
+
+  const unlockVanDynamic = useCallback(
+    (rb: RapierRigidBody) => {
+      rb.setBodyType(rapier.RigidBodyType.Dynamic, true);
+      rb.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      rb.setAngvel({ x: 0, y: 0, z: 0 }, true);
+      rb.setGravityScale(1, true);
+      lastGravityScaleRef.current = 1;
+      rb.wakeUp();
+      isFixedRef.current = false;
+      wasParkedRef.current = false;
+    },
+    [rapier],
+  );
 
   const playerMode = useGameStore((s) => s.playerMode);
   const worldPaused = useGameStore((s) => s.worldPaused);
@@ -112,6 +145,10 @@ export function VanController({ enableShadows, runtimeRefs }: VanControllerProps
         showToast(STREET_TEXT.mustDropPlatesToast);
         return;
       }
+      const rb = rigidBodyRef.current;
+      if (rb) {
+        unlockVanDynamic(rb);
+      }
       speedRef.current = 0;
       stuckTimerRef.current = 0;
       lastStuckRef.current = false;
@@ -126,7 +163,12 @@ export function VanController({ enableShadows, runtimeRefs }: VanControllerProps
         runtimeRefs.vanPos.z,
         yawRef.current,
       );
+      const rb = rigidBodyRef.current;
+      if (rb) {
+        lockVanFixed(rb);
+      }
       runtimeRefs.pendingManSpawn = spot;
+      runtimeRefs.vanSpeed = 0;
       speedRef.current = 0;
       stuckTimerRef.current = 0;
       lastStuckRef.current = false;
@@ -135,7 +177,15 @@ export function VanController({ enableShadows, runtimeRefs }: VanControllerProps
       setVanStuck(false);
       setPlayerMode('onFoot');
     }
-  }, [vehicleToggleTick, runtimeRefs, setPlayerMode, setVanStuck, showToast]);
+  }, [
+    vehicleToggleTick,
+    runtimeRefs,
+    setPlayerMode,
+    setVanStuck,
+    showToast,
+    lockVanFixed,
+    unlockVanDynamic,
+  ]);
 
   // Handle "رجّع الفان" recovery — returns van to nearest road WITHOUT losing plates
   useEffect(() => {
@@ -161,7 +211,7 @@ export function VanController({ enableShadows, runtimeRefs }: VanControllerProps
     _quat.setFromEuler(_euler);
     rb.setTranslation({ x: target.x, y: target.y, z: target.z }, true);
     rb.setRotation({ x: _quat.x, y: _quat.y, z: _quat.z, w: _quat.w }, true);
-    rb.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    lockVanFixed(rb);
 
     runtimeRefs.vanPos.x = target.x;
     runtimeRefs.vanPos.y = target.y;
@@ -172,7 +222,7 @@ export function VanController({ enableShadows, runtimeRefs }: VanControllerProps
 
     setVanStuck(false);
     showToast(STREET_TEXT.resetVanToast);
-  }, [resetVanTick, runtimeRefs, setVanStuck, showToast]);
+  }, [resetVanTick, runtimeRefs, setVanStuck, showToast, lockVanFixed]);
 
   useFrame((_, delta) => {
     const rb = rigidBodyRef.current;
@@ -196,6 +246,66 @@ export function VanController({ enableShadows, runtimeRefs }: VanControllerProps
     let bodyRoll = 0;
     let hasInput = false;
     let isBoosting = false;
+
+    if (!isDriving) {
+      if (!isFixedRef.current) {
+        lockVanFixed(rb);
+      }
+      speedRef.current = 0;
+      turboGraceTimerRef.current = 0;
+      turboChargeRef.current = Math.min(
+        1,
+        turboChargeRef.current + dt / turboCfg.rechargeSec,
+      );
+      playerInput.turboCharge = turboChargeRef.current;
+      playerInput.turboActive = false;
+      runtimeRefs.vanSpeed = 0;
+
+      if (chassisRef.current) {
+        const alpha = 1 - Math.exp(-drivingCfg.visualTiltDamping * dt);
+        chassisRef.current.rotation.x += (0 - chassisRef.current.rotation.x) * alpha;
+        chassisRef.current.rotation.z += (0 - chassisRef.current.rotation.z) * alpha;
+      }
+
+      if (!lastCanExitRef.current) {
+        lastCanExitRef.current = true;
+        setCanExitVan(true);
+      }
+      if (lastStuckRef.current) {
+        lastStuckRef.current = false;
+        setVanStuck(false);
+      }
+      return;
+    }
+
+    if (isFixedRef.current) {
+      const { throttle, brake, turbo } = getDrivingInput();
+      const wantsDrive = throttle > 0.01 || brake > 0.01 || turbo;
+      if (!wantsDrive) {
+        speedRef.current = 0;
+        turboGraceTimerRef.current = 0;
+        turboChargeRef.current = Math.min(
+          1,
+          turboChargeRef.current + dt / turboCfg.rechargeSec,
+        );
+        playerInput.turboCharge = turboChargeRef.current;
+        playerInput.turboActive = false;
+        runtimeRefs.vanSpeed = 0;
+
+        if (chassisRef.current) {
+          const alpha = 1 - Math.exp(-drivingCfg.visualTiltDamping * dt);
+          chassisRef.current.rotation.x += (0 - chassisRef.current.rotation.x) * alpha;
+          chassisRef.current.rotation.z += (0 - chassisRef.current.rotation.z) * alpha;
+        }
+
+        if (!lastCanExitRef.current) {
+          lastCanExitRef.current = true;
+          setCanExitVan(true);
+        }
+        return;
+      }
+      unlockVanDynamic(rb);
+    }
 
     if (isDriving) {
       const { throttle, brake, steer, turbo } = getDrivingInput();
@@ -291,18 +401,6 @@ export function VanController({ enableShadows, runtimeRefs }: VanControllerProps
           steer * drivingCfg.maxTurnRate * speedRatio * turboBlend * reverseFlip * dt;
         bodyRoll = steer * drivingCfg.visualBodyRoll * speedRatio * (isBoosting ? 1.2 : 1);
       }
-    } else {
-      turboGraceTimerRef.current = 0;
-      turboChargeRef.current = Math.min(
-        1,
-        turboChargeRef.current + dt / turboCfg.rechargeSec,
-      );
-      const frictionStep = drivingCfg.brakeDeceleration * 0.65 * dt;
-      if (Math.abs(speed) <= frictionStep) {
-        speed = 0;
-      } else {
-        speed -= Math.sign(speed) * frictionStep;
-      }
     }
 
     playerInput.turboCharge = turboChargeRef.current;
@@ -326,11 +424,6 @@ export function VanController({ enableShadows, runtimeRefs }: VanControllerProps
     const pitchAlpha = 1 - Math.exp(-12 * dt);
     pitchRef.current += (targetPitch - pitchRef.current) * pitchAlpha;
 
-    // Align collider cleanly with yaw + slope pitch (prevents ramp edge catching & flipping)
-    _euler.set(pitchRef.current, yawRef.current, 0);
-    _quat.setFromEuler(_euler);
-    rb.setRotation({ x: _quat.x, y: _quat.y, z: _quat.z, w: _quat.w }, true);
-
     const currentVel = rb.linvel();
     const planarSpeed = Math.hypot(currentVel.x, currentVel.z);
     const achievedForwardSpeed = currentVel.x * forwardX + currentVel.z * forwardZ;
@@ -343,6 +436,13 @@ export function VanController({ enableShadows, runtimeRefs }: VanControllerProps
     const onOrNearGround = heightAboveGround <= 0.45 && heightAboveGround >= -0.6;
     const isStoppedOnGround = Math.abs(speed) < 0.06 && !hasInput && onOrNearGround;
 
+    // Align collider cleanly with yaw + slope pitch (skip when already parked so Rapier sleeps the body)
+    if (!isStoppedOnGround || !wasParkedRef.current) {
+      _euler.set(pitchRef.current, yawRef.current, 0);
+      _quat.setFromEuler(_euler);
+      rb.setRotation({ x: _quat.x, y: _quat.y, z: _quat.z, w: _quat.w }, true);
+    }
+
     // Prevent sliding backward down hills when stopped (toggle gravityScale cleanly)
     const desiredGravity = isStoppedOnGround ? 0 : 1;
     if (desiredGravity !== lastGravityScaleRef.current) {
@@ -352,8 +452,12 @@ export function VanController({ enableShadows, runtimeRefs }: VanControllerProps
 
     if (isStoppedOnGround) {
       speed = 0;
-      rb.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      if (!wasParkedRef.current) {
+        rb.setLinvel({ x: 0, y: 0, z: 0 }, true);
+        wasParkedRef.current = true;
+      }
     } else {
+      wasParkedRef.current = false;
       const cosSlope = Math.cos(rawSlopePitch);
       const sinSlope = Math.sin(rawSlopePitch);
       const vx = forwardX * cosSlope * speed;
@@ -411,7 +515,7 @@ export function VanController({ enableShadows, runtimeRefs }: VanControllerProps
   return (
     <RigidBody
       ref={rigidBodyRef}
-      type="dynamic"
+      type={initialBodyType}
       position={WORLD_MODELS.van.spawnPosition}
       rotation={[0, WORLD_MODELS.van.spawnYaw, 0]}
       colliders={false}
@@ -425,6 +529,7 @@ export function VanController({ enableShadows, runtimeRefs }: VanControllerProps
         args={WORLD_MODELS.van.colliderHalfExtents}
         position={[0, WORLD_MODELS.van.colliderCenterY, 0]}
       />
+      {!enableShadows && <BlobShadow width={2.85} depth={5.1} y={0.03} />}
       <group ref={chassisRef}>
         <ModelErrorBoundary fallback={<PlaceholderVan enableShadows={enableShadows} />}>
           <Suspense fallback={<PlaceholderVan enableShadows={enableShadows} />}>

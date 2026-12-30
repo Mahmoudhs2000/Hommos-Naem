@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { PALETTE } from '@/src/config/gameConfig';
+import { getSharedLambertMaterial } from '@/src/components/three/utils/perfGeometry';
 import { type ArabicSignVariant, getArabicSignTexture } from './arabicSignTexture';
 
 interface ArabicSignMeshProps {
@@ -21,8 +22,7 @@ interface ArabicSignMeshProps {
 /**
  * Renders connected right-to-left Arabic typography onto a crisp CanvasTexture
  * AFTER ensuring the bundled Lalezar webfont has finished loading.
- * Uses `key={texture ? 'ready' : 'pending'}` on the material so Three.js always
- * compiles the USE_MAP shader path once the async font texture resolves.
+ * Uses lightweight MeshLambertMaterial and shared backing material.
  */
 export function ArabicSignMesh({
   text,
@@ -59,6 +59,7 @@ export function ArabicSignMesh({
         ? '#5E3D24'
         : (accentColor ?? PALETTE.nightBlue);
   const frameColor = variant === 'farmGate' ? '#432B19' : PALETTE.nightBlue;
+  const frameMat = useMemo(() => getSharedLambertMaterial(frameColor), [frameColor]);
   const frontZ = doubleSided ? thickness / 2 + 0.015 : 0.01;
   const matKey = texture ? 'sign-tex-ready' : 'sign-tex-pending';
 
@@ -67,24 +68,22 @@ export function ArabicSignMesh({
       {/* Solid backing signboard */}
       <mesh
         position={[0, 0, doubleSided ? 0 : -thickness / 2]}
+        material={frameMat}
         castShadow
       >
         <boxGeometry args={[width + 0.34, height + 0.34, thickness]} />
-        <meshStandardMaterial color={frameColor} roughness={0.68} metalness={0.12} />
       </mesh>
 
       {/* Front Arabic painted face (+Z normal) */}
       <mesh position={[0, 0, frontZ]}>
         <planeGeometry args={[width, height]} />
-        <meshStandardMaterial
+        <meshLambertMaterial
           key={`front-${matKey}`}
           map={texture ?? undefined}
           color={texture ? '#FFFFFF' : fallbackColor}
           emissive={texture ? '#FFFFFF' : '#000000'}
           emissiveMap={texture ?? undefined}
           emissiveIntensity={texture ? emissiveIntensity : 0}
-          roughness={0.5}
-          metalness={0.02}
           side={THREE.FrontSide}
         />
       </mesh>
@@ -93,15 +92,13 @@ export function ArabicSignMesh({
       {doubleSided && (
         <mesh position={[0, 0, -frontZ]} rotation={[0, Math.PI, 0]}>
           <planeGeometry args={[width, height]} />
-          <meshStandardMaterial
+          <meshLambertMaterial
             key={`back-${matKey}`}
             map={texture ?? undefined}
             color={texture ? '#FFFFFF' : fallbackColor}
             emissive={texture ? '#FFFFFF' : '#000000'}
             emissiveMap={texture ?? undefined}
             emissiveIntensity={texture ? emissiveIntensity : 0}
-            roughness={0.5}
-            metalness={0.02}
             side={THREE.FrontSide}
           />
         </mesh>

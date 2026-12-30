@@ -15,19 +15,14 @@ export function LoadingScreen() {
   const mountTimeRef = useRef<number>(Date.now());
   const finishedRef = useRef(false);
 
-  const allModelsResolved =
-    modelStatuses.van !== 'pending' && modelStatuses.man !== 'pending';
+  const allModelsResolved = modelStatuses.van !== 'pending';
   const loaderSettled =
     allModelsResolved || (!active && (total > 0 || loaded > 0 || errors.length > 0));
 
   // Derive target progress from real useProgress() while respecting resolved fallbacks.
   const targetProgress = loaderSettled
     ? 100
-    : Math.max(
-        progress,
-        (modelStatuses.van !== 'pending' ? 45 : 0) +
-          (modelStatuses.man !== 'pending' ? 45 : 0),
-      );
+    : Math.max(progress, modelStatuses.van !== 'pending' ? 90 : 0);
 
   useEffect(() => {
     const rafId = window.setInterval(() => {

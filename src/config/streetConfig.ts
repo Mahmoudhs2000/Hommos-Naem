@@ -67,29 +67,13 @@ export const WORLD_MODELS = {
   },
   man: {
     targetMaxSize: 1.82,
-    /** Adjust in Math.PI / 2 steps if man.glb faces a different axis */
     forwardRotationY: 0,
     colliderHalfHeight: 0.56,
     colliderRadius: 0.34,
     /** Starts on the sidewalk facing the main shop counter & sign */
     spawnPosition: [-8.0, 0.08, 0.35] as [number, number, number],
     spawnYaw: -Math.PI * 0.48,
-    /**
-     * Inspected updated `public/models/man.glb` (`rp_nathan_animated_003_walking`):
-     * Contains 1 animation clip: `'Take 001'` (walking).
-     * No dedicated idle or carry clip, so idle breathes subtly and carried plates
-     * attach cleanly in front of the body (one per hand).
-     */
-    animations: {
-      idle: null as string | null,
-      walk: 'Take 001' as string | null,
-      carry: null as string | null,
-      idleFallbackPattern: /idle|stand|breath/i,
-      walkFallbackPattern: /walk|take 001|run|move/i,
-      carryFallbackPattern: /carry|hold/i,
-      crossfadeDuration: 0.22,
-    },
-    /** Local offsets for carried hummus plates (one per hand) when no carry clip exists */
+    /** Local offsets for carried hummus plates (one per hand) */
     carriedPlateOffsets: [
       [-0.29, 1.06, 0.46], // Left hand slot
       [0.29, 1.06, 0.46], // Right hand slot

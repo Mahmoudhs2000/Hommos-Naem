@@ -51,12 +51,8 @@ export function NavigationWorldLayer({ runtimeRefs }: NavigationWorldLayerProps)
   const dashGeo = useMemo(() => new THREE.BoxGeometry(1.15, 0.08, 2.35), []);
   const dashMat = useMemo(
     () =>
-      new THREE.MeshStandardMaterial({
+      new THREE.MeshBasicMaterial({
         color: '#FFE066',
-        emissive: '#FFB81C',
-        emissiveIntensity: 1.25,
-        roughness: 0.35,
-        metalness: 0.05,
         toneMapped: false,
       }),
     [],

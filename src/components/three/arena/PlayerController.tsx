@@ -1,16 +1,13 @@
-import { Suspense, useRef } from 'react';
+import { useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { CapsuleCollider, type RapierRigidBody, RigidBody } from '@react-three/rapier';
 import * as THREE from 'three';
-import { MODEL_PATHS } from '@/src/config/assets';
 import { getDifficultyConfig } from '@/src/config/difficulty';
 import { SHOP_CONFIG, WORLD_MODELS } from '@/src/config/streetConfig';
 import { useGameStore } from '@/src/store/gameStore';
 import { getMoveVector } from '@/src/store/playerInput';
-import { ModelErrorBoundary } from '@/src/components/three/ModelErrorBoundary';
 import { PlaceholderMan } from '@/src/components/three/PlaceholderMan';
 import { HummusPlateMesh } from '@/src/components/three/world/HummusPlateMesh';
-import { ArenaManModel } from './ArenaModel';
 import { type ArenaRuntimeRefs, dampAngle } from './arenaTypes';
 
 interface PlayerControllerProps {
@@ -253,16 +250,11 @@ export function PlayerController({ enableShadows, runtimeRefs }: PlayerControlle
         visible={isOnFoot}
         rotation={[0, WORLD_MODELS.man.spawnYaw, 0]}
       >
-        <ModelErrorBoundary fallback={<PlaceholderMan enableShadows={enableShadows} />}>
-          <Suspense fallback={<PlaceholderMan enableShadows={enableShadows} />}>
-            <ArenaManModel
-              url={MODEL_PATHS.man}
-              enableShadows={enableShadows}
-              isMovingRef={runtimeRefs}
-              carryingCount={handsPlates.length}
-            />
-          </Suspense>
-        </ModelErrorBoundary>
+        <PlaceholderMan
+          enableShadows={enableShadows}
+          isMovingRef={runtimeRefs}
+          waveOnIdle={false}
+        />
 
         {/* Carried 3D hummus plates visible in front of the man (one per hand) */}
         {handsPlates.map((plate, idx) => {

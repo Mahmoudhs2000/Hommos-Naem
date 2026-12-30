@@ -74,7 +74,7 @@ export const TOWN_LAYOUT = {
       accentColor: '#C66A4B',
       shutterColors: ['#2F7D4A', '#3B6352', '#8C4E32'],
       landmark: 'clock_tower',
-      cullDistance: 275,
+      cullDistance: 235,
     },
     {
       id: 'mintar',
@@ -90,7 +90,7 @@ export const TOWN_LAYOUT = {
       accentColor: '#3A5E7A',
       shutterColors: ['#315173', '#496A81', '#C88E26'],
       landmark: 'water_tower',
-      cullDistance: 275,
+      cullDistance: 235,
     },
     {
       id: 'hussein_bahr',
@@ -106,7 +106,7 @@ export const TOWN_LAYOUT = {
       accentColor: '#2B7A8B',
       shutterColors: ['#2B7A8B', '#3E92A3', '#2F7D4A'],
       landmark: 'sea_arch',
-      cullDistance: 275,
+      cullDistance: 235,
     },
   ] as readonly ResidentialNeighborhoodConfig[],
 
@@ -132,7 +132,7 @@ export const TOWN_LAYOUT = {
     facadeColors: ['#DFD0B5', '#D4C1A0', '#E6D9C2', '#CDB592'],
     accentColor: '#8B6240',
     shutterColors: ['#4E6B68', '#7A4B30', '#2F7D4A'],
-    cullDistance: 290,
+    cullDistance: 245,
   },
 
   /** Rural farm outside town, ~60s drive from the shop */
@@ -144,19 +144,19 @@ export const TOWN_LAYOUT = {
     gateX: 34,
     yardX: 300,
     yardRadius: 26,
-    cullDistance: 320,
+    cullDistance: 255,
   },
 
   /** Performance & fog tuning for mid-range Android */
   performance: {
-    fogNear: 78,
-    fogFar: 295,
-    cameraFar: 360,
-    zoneCheckIntervalSec: 0.25,
-    shadowExtent: 40,
+    fogNear: 68,
+    fogFar: 245,
+    cameraFar: 295,
+    zoneCheckIntervalSec: 0.28,
+    shadowExtent: 34,
     /** Keep central main street visible from slightly further away */
-    shopZoneCullDistance: 280,
-    ruralRoadCullDistance: 310,
+    shopZoneCullDistance: 235,
+    ruralRoadCullDistance: 255,
   },
 
   /** Stuck van detection & recovery button */

@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import { PALETTE } from '@/src/config/gameConfig';
 
@@ -53,9 +53,15 @@ export function GoldenHourSky() {
     });
   }, []);
 
+  useEffect(() => {
+    return () => {
+      material.dispose();
+    };
+  }, [material]);
+
   return (
     <mesh material={material} scale={90} renderOrder={-10}>
-      <sphereGeometry args={[1, 24, 16]} />
+      <sphereGeometry args={[1, 20, 12]} />
     </mesh>
   );
 }

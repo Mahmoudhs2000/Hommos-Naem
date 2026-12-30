@@ -11,13 +11,14 @@ import {
 } from '@/src/config/gameConfig';
 import { useGameStore } from '@/src/store/gameStore';
 import { detectSoftwareGl } from './utils/isSoftwareGl';
+import { BlobShadow } from './BlobShadow';
 import { GlbModel } from './GlbModel';
 import { GoldenHourSky } from './GoldenHourSky';
 import { MenuCameraRig } from './MenuCameraRig';
 import { ModelErrorBoundary } from './ModelErrorBoundary';
+import { PerfStatsProbe } from './PerfStatsProbe';
 import { PlaceholderMan } from './PlaceholderMan';
 import { PlaceholderVan } from './PlaceholderVan';
-import { RoomEnvLight } from './RoomEnvLight';
 import { StreetScene } from './StreetScene';
 
 function HeroAssets({ enableShadows }: { enableShadows: boolean }) {
@@ -25,8 +26,6 @@ function HeroAssets({ enableShadows }: { enableShadows: boolean }) {
 
   const handleVanLoaded = useCallback(() => setModelStatus('van', 'loaded'), [setModelStatus]);
   const handleVanFallback = useCallback(() => setModelStatus('van', 'fallback'), [setModelStatus]);
-  const handleManLoaded = useCallback(() => setModelStatus('man', 'loaded'), [setModelStatus]);
-  const handleManFallback = useCallback(() => setModelStatus('man', 'fallback'), [setModelStatus]);
 
   return (
     <>
@@ -34,6 +33,7 @@ function HeroAssets({ enableShadows }: { enableShadows: boolean }) {
         position={MODEL_TUNING.van.position}
         rotation={[0, MODEL_TUNING.van.rotationY, 0]}
       >
+        {!enableShadows && <BlobShadow width={2.9} depth={5.1} y={0.025} />}
         <ModelErrorBoundary
           onError={handleVanFallback}
           fallback={<PlaceholderVan enableShadows={enableShadows} />}
@@ -53,20 +53,7 @@ function HeroAssets({ enableShadows }: { enableShadows: boolean }) {
         position={MODEL_TUNING.man.position}
         rotation={[0, MODEL_TUNING.man.rotationY, 0]}
       >
-        <ModelErrorBoundary
-          onError={handleManFallback}
-          fallback={<PlaceholderMan enableShadows={enableShadows} />}
-        >
-          <Suspense fallback={<PlaceholderMan enableShadows={enableShadows} />}>
-            <GlbModel
-              url={MODEL_PATHS.man}
-              targetMaxSize={MODEL_TUNING.man.targetMaxSize}
-              playIdleAnimation
-              enableShadows={enableShadows}
-              onLoaded={handleManLoaded}
-            />
-          </Suspense>
-        </ModelErrorBoundary>
+        <PlaceholderMan enableShadows={enableShadows} waveOnIdle />
       </group>
     </>
   );
@@ -152,16 +139,13 @@ export function MainMenuCanvas() {
         <fog attach="fog" args={[PALETTE.fogColor, 20, 62]} />
 
         <GoldenHourSky />
-        <RoomEnvLight />
 
-        {/* Cool sky / warm ground contrast */}
-        <hemisphereLight args={['#B8D0F0', '#C98A52', 0.85]} />
-
-        {/* Golden-hour key sun light */}
+        {/* Cool sky / warm ground fill + single directional key sun light */}
+        <hemisphereLight args={['#B8D0F0', '#C98A52', 0.95]} />
         <directionalLight
           position={[-7.5, 9.5, 6.2]}
           color="#FFD696"
-          intensity={2.25}
+          intensity={2.35}
           castShadow={enableShadows}
           shadow-mapSize-width={shadowSize}
           shadow-mapSize-height={shadowSize}
@@ -175,21 +159,10 @@ export function MainMenuCanvas() {
           shadow-normalBias={0.025}
         />
 
-        {/* Subtle warm rim light to separate van & man silhouettes */}
-        {quality.enableRimLight && (
-          <directionalLight
-            position={[4.5, 5.5, -9.0]}
-            color="#FFA95C"
-            intensity={0.95}
-          />
-        )}
-
-        <StreetScene
-          enableShadows={enableShadows}
-          enableLampGlowLights={quality.enableLampGlowLights && !isSoftwareGl}
-        />
+        <StreetScene enableShadows={enableShadows} />
         <HeroAssets enableShadows={enableShadows} />
         <MenuCameraRig />
+        <PerfStatsProbe />
       </Canvas>
     </div>
   );

@@ -1,5 +1,11 @@
+import { useEffect, useMemo } from 'react';
 import { CuboidCollider, RigidBody } from '@react-three/rapier';
+import * as THREE from 'three';
 import { PALETTE } from '@/src/config/gameConfig';
+import {
+  buildMergedColoredGeometry,
+  getSharedVertexLambertMaterial,
+} from '@/src/components/three/utils/perfGeometry';
 import { ArabicSignMesh } from './ArabicSignMesh';
 
 interface GateArchSignProps {
@@ -17,7 +23,7 @@ interface GateArchSignProps {
 /**
  * Tall overhead entrance gate with two flanking posts and a wide double-sided
  * Arabic CanvasTexture banner readable from both directions without mirroring.
- * Posts sit safely outside the drivable roadway with simple box colliders.
+ * All 9 structural parts merge into 1 single vertex-colored MeshLambertMaterial draw call.
  */
 export function GateArchSign({
   text,
@@ -35,48 +41,51 @@ export function GateArchSign({
   const bannerHeight = 2.15;
   const postColor = isFarm ? '#5C3B22' : PALETTE.sandstoneC;
   const trimColor = isFarm ? PALETTE.chickpeaGold : accentColor;
+  const beamColor = isFarm ? '#432B19' : PALETTE.nightBlue;
+
+  const structureGeo = useMemo(() => {
+    const parts = [];
+    for (const px of [-postOffsetX, postOffsetX]) {
+      parts.push(
+        { geo: new THREE.BoxGeometry(1.18, 1.0, 1.18), color: trimColor, position: [px, 0.5, 0] as [number, number, number] },
+        { geo: new THREE.BoxGeometry(0.78, postHeight - 0.2, 0.78), color: postColor, position: [px, postHeight / 2 + 0.1, 0] as [number, number, number] },
+        { geo: new THREE.BoxGeometry(1.12, 0.36, 1.12), color: trimColor, position: [px, postHeight + 0.18, 0] as [number, number, number] },
+      );
+    }
+    // Top & bottom framing crossbeams cleanly ABOVE and BELOW the banner text
+    parts.push(
+      { geo: new THREE.BoxGeometry(postOffsetX * 2 + 0.6, 0.36, 0.44), color: beamColor, position: [0, bannerY + bannerHeight / 2 + 0.34, 0] as [number, number, number] },
+      { geo: new THREE.BoxGeometry(postOffsetX * 2 + 0.6, 0.2, 0.32), color: trimColor, position: [0, bannerY + bannerHeight / 2 + 0.6, 0] as [number, number, number] },
+      { geo: new THREE.BoxGeometry(postOffsetX * 2 + 0.6, 0.28, 0.4), color: beamColor, position: [0, bannerY - bannerHeight / 2 - 0.32, 0] as [number, number, number] },
+    );
+    return buildMergedColoredGeometry(parts);
+  }, [postOffsetX, postHeight, bannerY, bannerHeight, postColor, trimColor, beamColor]);
+
+  useEffect(() => {
+    return () => {
+      structureGeo?.dispose();
+    };
+  }, [structureGeo]);
+
+  const sharedMat = useMemo(() => getSharedVertexLambertMaterial(), []);
 
   return (
     <group position={position} rotation={[0, rotationY, 0]}>
-      {/* Left & Right stone/wood support posts with simple box colliders */}
-      {[-postOffsetX, postOffsetX].map((px, idx) => (
-        <RigidBody key={idx} type="fixed" position={[px, 0, 0]} colliders={false}>
-          <CuboidCollider args={[0.45, postHeight / 2, 0.45]} position={[0, postHeight / 2, 0]} />
-          {/* Base plinth */}
-          <mesh position={[0, 0.5, 0]} castShadow={enableShadows} receiveShadow={enableShadows}>
-            <boxGeometry args={[1.18, 1.0, 1.18]} />
-            <meshStandardMaterial color={trimColor} roughness={0.82} />
-          </mesh>
-          {/* Main column */}
-          <mesh
-            position={[0, postHeight / 2 + 0.1, 0]}
-            castShadow={enableShadows}
-            receiveShadow={enableShadows}
-          >
-            <boxGeometry args={[0.78, postHeight - 0.2, 0.78]} />
-            <meshStandardMaterial color={postColor} roughness={0.86} />
-          </mesh>
-          {/* Decorative cap */}
-          <mesh position={[0, postHeight + 0.18, 0]}>
-            <boxGeometry args={[1.12, 0.36, 1.12]} />
-            <meshStandardMaterial color={trimColor} roughness={0.78} />
-          </mesh>
-        </RigidBody>
-      ))}
+      {/* Simple fixed box colliders for both posts */}
+      <RigidBody type="fixed" colliders={false}>
+        <CuboidCollider args={[0.45, postHeight / 2, 0.45]} position={[-postOffsetX, postHeight / 2, 0]} />
+        <CuboidCollider args={[0.45, postHeight / 2, 0.45]} position={[postOffsetX, postHeight / 2, 0]} />
+      </RigidBody>
 
-      {/* Top & bottom framing crossbeams positioned cleanly ABOVE and BELOW the banner text */}
-      <mesh position={[0, bannerY + bannerHeight / 2 + 0.34, 0]} castShadow={enableShadows}>
-        <boxGeometry args={[postOffsetX * 2 + 0.6, 0.36, 0.44]} />
-        <meshStandardMaterial color={isFarm ? '#432B19' : PALETTE.nightBlue} roughness={0.62} />
-      </mesh>
-      <mesh position={[0, bannerY + bannerHeight / 2 + 0.6, 0]}>
-        <boxGeometry args={[postOffsetX * 2 + 0.6, 0.2, 0.32]} />
-        <meshStandardMaterial color={trimColor} roughness={0.72} />
-      </mesh>
-      <mesh position={[0, bannerY - bannerHeight / 2 - 0.32, 0]}>
-        <boxGeometry args={[postOffsetX * 2 + 0.6, 0.28, 0.4]} />
-        <meshStandardMaterial color={isFarm ? '#432B19' : PALETTE.nightBlue} roughness={0.62} />
-      </mesh>
+      {/* Single merged draw call for posts, plinths, caps, and crossbeams */}
+      {structureGeo && (
+        <mesh
+          geometry={structureGeo}
+          material={sharedMat}
+          castShadow={enableShadows}
+          receiveShadow={enableShadows}
+        />
+      )}
 
       {/* Double-sided Arabic banner: front (+Z) and back (-Z rotated 180°) */}
       <ArabicSignMesh

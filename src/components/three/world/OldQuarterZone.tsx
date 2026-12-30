@@ -1,8 +1,15 @@
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { CuboidCollider, CylinderCollider, RigidBody } from '@react-three/rapier';
 import * as THREE from 'three';
 import { PALETTE } from '@/src/config/gameConfig';
 import { buildRampSegments, TOWN_LAYOUT } from '@/src/config/townLayout';
+import {
+  buildMergedColoredGeometry,
+  type ColoredGeometryPart,
+  getSharedInstancedLambertMaterial,
+  getSharedLambertMaterial,
+  getSharedVertexLambertMaterial,
+} from '@/src/components/three/utils/perfGeometry';
 import { buildPlazaArcWalls, finalizeInstancedMesh, seeded } from './townMath';
 
 interface OldQuarterZoneProps {
@@ -26,13 +33,17 @@ const _color = new THREE.Color();
 
 /**
  * دوير الشيخ سعد — popular old quarter atop a hillside.
- * Reached via a 12-segment ease-in/ease-out sloped road (`getRampHeightAtZ`)
- * whose Rapier slab colliders match the rendered road surface to 0.000mm.
+ * All ramp road slabs, curbs, skirts, plaza walls, well & welcome arch merge
+ * into 2 vertex-colored Lambert draw calls while keeping all Rapier slab colliders intact.
  */
 export function OldQuarterZone({ enableShadows, registerZoneGroup }: OldQuarterZoneProps) {
   const oq = TOWN_LAYOUT.oldQuarter;
   const rampSegments = useMemo(() => buildRampSegments(), []);
   const slabThickness = 1.2;
+  const streetLen = Math.abs(oq.plazaZ - oq.rampEndZ);
+  const streetCenterZ = (oq.rampEndZ + oq.plazaZ) / 2;
+  const plateauDepth = 132;
+  const plateauCenterZ = oq.rampEndZ - plateauDepth / 2;
 
   const plazaWalls = useMemo(
     () =>
@@ -43,12 +54,100 @@ export function OldQuarterZone({ enableShadows, registerZoneGroup }: OldQuarterZ
         oq.plazaRadius,
         2.1,
         oq.streetSpanHalf,
-        0, // opens toward +Z (incoming hilltop street)
+        0,
         10,
         'oq-pw',
       ),
     [oq.elevation, oq.plazaZ, oq.plazaRadius, oq.streetSpanHalf],
   );
+
+  // Merge all 12 ramp road slabs + 24 curbs + earth skirts + plateau + sidewalks into 1 draw call
+  const mergedTerrainGeo = useMemo(() => {
+    const parts: ColoredGeometryPart[] = [];
+    const halfT = slabThickness / 2;
+    for (const seg of rampSegments) {
+      const posY = seg.centerY - halfT * Math.cos(seg.angleX);
+      const posZ = seg.centerZ - halfT * Math.sin(seg.angleX);
+      const skirtTop = Math.max(0.0, seg.centerY - slabThickness - 0.12);
+      const skirtHeight = skirtTop + 0.4;
+
+      parts.push({
+        geo: new THREE.BoxGeometry(oq.rampHalfWidth * 2, slabThickness, seg.length),
+        color: '#4A4947',
+        position: [0, posY, posZ],
+        rotation: [seg.angleX, 0, 0],
+      });
+
+      const cosA = Math.cos(seg.angleX);
+      const sinA = Math.sin(seg.angleX);
+      for (const side of [-1, 1]) {
+        const localY = halfT + 0.65;
+        parts.push({
+          geo: new THREE.BoxGeometry(0.9, 1.4, seg.length),
+          color: PALETTE.sandstoneB,
+          position: [
+            side * (oq.rampHalfWidth + 0.45),
+            posY + localY * cosA,
+            posZ + localY * sinA,
+          ],
+          rotation: [seg.angleX, 0, 0],
+        });
+      }
+
+      if (skirtTop > 0.08) {
+        parts.push({
+          geo: new THREE.BoxGeometry(oq.rampHalfWidth * 2 + 12, skirtHeight, 9.2),
+          color: '#BFA07A',
+          position: [0, skirtTop / 2 - 0.2, seg.centerZ],
+        });
+      }
+    }
+
+    // Solid hillside mass & hilltop sidewalks
+    parts.push(
+      { geo: new THREE.BoxGeometry(128, oq.elevation, plateauDepth), color: '#BFA07A', position: [0, oq.elevation / 2 - 0.04, plateauCenterZ] },
+      { geo: new THREE.PlaneGeometry(3.5, streetLen), color: '#C8B79D', position: [-(oq.streetHalfWidth + 1.75), oq.elevation + 0.04, streetCenterZ], rotation: [-Math.PI / 2, 0, 0] },
+      { geo: new THREE.PlaneGeometry(3.5, streetLen), color: '#C8B79D', position: [oq.streetHalfWidth + 1.75, oq.elevation + 0.04, streetCenterZ], rotation: [-Math.PI / 2, 0, 0] },
+    );
+
+    return buildMergedColoredGeometry(parts);
+  }, [rampSegments, oq, plateauCenterZ, streetLen, streetCenterZ]);
+
+  // Merge plaza walls, stone well & welcome arch into 1 draw call inside culled group
+  const mergedStaticGeo = useMemo(() => {
+    const parts: ColoredGeometryPart[] = [];
+    for (const pw of plazaWalls) {
+      parts.push(
+        { geo: new THREE.BoxGeometry(pw.len, 2.1, 1.0), color: PALETTE.sandstoneB, position: pw.pos, rotation: [0, pw.rotY, 0] },
+        { geo: new THREE.BoxGeometry(pw.len + 0.1, 0.22, 1.16), color: oq.accentColor, position: [pw.pos[0], pw.pos[1] + 1.15, pw.pos[2]], rotation: [0, pw.rotY, 0] },
+      );
+    }
+
+    // Central stone well & wooden canopy
+    parts.push(
+      { geo: new THREE.CylinderGeometry(oq.wellRadius, oq.wellRadius + 0.22, 1.3, 10), color: '#B8A68C', position: [0, oq.elevation + 0.65, oq.plazaZ] },
+      { geo: new THREE.CylinderGeometry(oq.wellRadius - 0.35, oq.wellRadius - 0.35, 0.2, 10), color: '#27404C', position: [0, oq.elevation + 1.15, oq.plazaZ] },
+      { geo: new THREE.BoxGeometry(0.24, 2.6, 0.24), color: '#5C3B22', position: [-1.5, oq.elevation + 2.4, oq.plazaZ] },
+      { geo: new THREE.BoxGeometry(0.24, 2.6, 0.24), color: '#5C3B22', position: [1.5, oq.elevation + 2.4, oq.plazaZ] },
+      { geo: new THREE.BoxGeometry(3.8, 0.24, 1.4), color: '#6D472A', position: [0, oq.elevation + 3.7, oq.plazaZ] },
+    );
+
+    // Overhead stone arch welcoming drivers at top of hill
+    parts.push(
+      { geo: new THREE.BoxGeometry(1.5, 7.2, 1.7), color: PALETTE.sandstoneC, position: [-7.8, oq.elevation + 3.6, oq.rampEndZ - 4] },
+      { geo: new THREE.BoxGeometry(1.5, 7.2, 1.7), color: PALETTE.sandstoneC, position: [7.8, oq.elevation + 3.6, oq.rampEndZ - 4] },
+      { geo: new THREE.BoxGeometry(17.1, 1.35, 1.7), color: PALETTE.sandstoneB, position: [0, oq.elevation + 7.2, oq.rampEndZ - 4] },
+    );
+
+    return buildMergedColoredGeometry(parts);
+  }, [plazaWalls, oq]);
+
+  useEffect(() => {
+    return () => {
+      mergedTerrainGeo?.dispose();
+      mergedStaticGeo?.dispose();
+    };
+  }, [mergedTerrainGeo, mergedStaticGeo]);
 
   const layout = useMemo(() => {
     const houses: OldHouseData[] = [];
@@ -56,7 +155,6 @@ export function OldQuarterZone({ enableShadows, registerZoneGroup }: OldQuarterZ
     const lamps: { x: number; z: number }[] = [];
     let seed = 707;
 
-    // Dense small stone houses flanking both sides of the narrow hilltop street
     for (const side of [-1, 1] as const) {
       let z = oq.rampEndZ - 8;
       while (z > oq.plazaZ + oq.plazaRadius - 1) {
@@ -77,7 +175,6 @@ export function OldQuarterZone({ enableShadows, registerZoneGroup }: OldQuarterZ
       }
     }
 
-    // Ring of small old stone houses around the top turnaround square
     const ringCount = 7;
     for (let i = 0; i < ringCount; i++) {
       const a = 0.72 + (i / (ringCount - 1)) * (Math.PI * 2 - 1.44);
@@ -94,7 +191,6 @@ export function OldQuarterZone({ enableShadows, registerZoneGroup }: OldQuarterZ
       });
     }
 
-    // Hilltop lamps & olive trees
     for (let z = oq.rampEndZ - 14; z >= oq.plazaZ + 22; z -= 24) {
       lamps.push({ x: -(oq.streetHalfWidth + 0.75), z });
       lamps.push({ x: oq.streetHalfWidth + 0.75, z });
@@ -102,7 +198,6 @@ export function OldQuarterZone({ enableShadows, registerZoneGroup }: OldQuarterZ
       trees.push({ x: oq.streetHalfWidth + 2.0, z: z - 4, scale: 0.92 + seeded(seed++) * 0.25 });
     }
 
-    // Extra olive trees along the ramp hillside
     for (let i = 0; i < 6; i++) {
       const z = oq.rampStartZ - 16 - i * 15;
       trees.push({ x: -11.5 - seeded(seed++) * 6, z, scale: 1.05 + seeded(seed++) * 0.3 });
@@ -159,7 +254,6 @@ export function OldQuarterZone({ enableShadows, registerZoneGroup }: OldQuarterZ
     });
 
     trees.forEach((t, i) => {
-      // Olive trees sit on local ground elevation (0 along ramp base, elevation on hilltop)
       const baseY = t.z <= oq.rampEndZ ? oq.elevation : Math.max(0, ((oq.rampStartZ - t.z) / (oq.rampStartZ - oq.rampEndZ)) * oq.elevation * 0.72);
       _dummy.position.set(t.x, baseY + 1.1 * t.scale, t.z);
       _dummy.rotation.set(0, i * 0.9, 0);
@@ -183,77 +277,45 @@ export function OldQuarterZone({ enableShadows, registerZoneGroup }: OldQuarterZ
     finalizeInstancedMesh(canopyRef.current, true);
   }, [layout, oq]);
 
-  const streetLen = Math.abs(oq.plazaZ - oq.rampEndZ);
-  const streetCenterZ = (oq.rampEndZ + oq.plazaZ) / 2;
-  const plateauDepth = 132;
-  const plateauCenterZ = oq.rampEndZ - plateauDepth / 2; // +Z face sits EXACTLY at rampEndZ (-315)
+  const vertexMat = useMemo(() => getSharedVertexLambertMaterial(), []);
+  const instancedMat = useMemo(() => getSharedInstancedLambertMaterial(), []);
+  const streetMat = useMemo(() => getSharedLambertMaterial('#665E54'), []);
+  const plazaMat = useMemo(() => getSharedLambertMaterial('#6B6257'), []);
+  const roofTrimMat = useMemo(() => getSharedLambertMaterial(oq.accentColor), [oq.accentColor]);
+  const poleMat = useMemo(() => getSharedLambertMaterial(PALETTE.nightBlue), []);
+  const bulbMat = useMemo(() => getSharedLambertMaterial(PALETTE.warmBulb, { emissive: '#FFB94D', emissiveIntensity: 1.0 }), []);
+  const trunkMat = useMemo(() => getSharedLambertMaterial('#6D4C34'), []);
 
   return (
     <group name="old_quarter_dweir_sheikh_saad">
-      {/* ALWAYS-ACTIVE PHYSICS: 12 smooth sloped ramp slabs aligned identically to getRampHeightAtZ */}
+      {/* ALWAYS-ACTIVE PHYSICS: exact 12 sloped ramp slabs (unchanged geometry/colliders!) */}
       {rampSegments.map((seg) => {
         const halfT = slabThickness / 2;
         const posY = seg.centerY - halfT * Math.cos(seg.angleX);
         const posZ = seg.centerZ - halfT * Math.sin(seg.angleX);
-        // Vertical earth skirt sits strictly BELOW the slab bottom face (never pokes through road)
-        const skirtTop = Math.max(0.0, seg.centerY - slabThickness - 0.12);
-        const skirtHeight = skirtTop + 0.4;
         return (
-          <group key={`ramp-${seg.index}`}>
-            <RigidBody
-              type="fixed"
-              position={[0, posY, posZ]}
-              rotation={[seg.angleX, 0, 0]}
-              colliders={false}
-              friction={0.95}
-            >
-              <CuboidCollider args={[oq.rampHalfWidth, halfT, seg.length / 2]} />
-              {/* Sloped cobblestone/asphalt road surface */}
-              <mesh receiveShadow={enableShadows}>
-                <boxGeometry args={[oq.rampHalfWidth * 2, slabThickness, seg.length]} />
-                <meshStandardMaterial color="#4A4947" roughness={0.92} />
-              </mesh>
-              {/* Side stone guard curbs along the hill road */}
-              {[-1, 1].map((side) => (
-                <mesh
-                  key={side}
-                  position={[side * (oq.rampHalfWidth + 0.45), halfT + 0.65, 0]}
-                >
-                  <boxGeometry args={[0.9, 1.4, seg.length]} />
-                  <meshStandardMaterial color={PALETTE.sandstoneB} roughness={0.88} />
-                </mesh>
-              ))}
-              <CuboidCollider
-                args={[0.45, 1.3, seg.length / 2]}
-                position={[-(oq.rampHalfWidth + 0.45), halfT + 1.3, 0]}
-              />
-              <CuboidCollider
-                args={[0.45, 1.3, seg.length / 2]}
-                position={[oq.rampHalfWidth + 0.45, halfT + 1.3, 0]}
-              />
-            </RigidBody>
-
-            {/* Under-ramp hillside earth embankment strictly beneath the slab */}
-            {skirtTop > 0.08 && (
-              <mesh position={[0, skirtTop / 2 - 0.2, seg.centerZ]}>
-                <boxGeometry args={[oq.rampHalfWidth * 2 + 12, skirtHeight, 9.2]} />
-                <meshStandardMaterial color="#BFA07A" roughness={0.96} />
-              </mesh>
-            )}
-          </group>
+          <RigidBody
+            key={`ramp-${seg.index}`}
+            type="fixed"
+            position={[0, posY, posZ]}
+            rotation={[seg.angleX, 0, 0]}
+            colliders={false}
+            friction={0.95}
+          >
+            <CuboidCollider args={[oq.rampHalfWidth, halfT, seg.length / 2]} />
+            <CuboidCollider
+              args={[0.45, 1.3, seg.length / 2]}
+              position={[-(oq.rampHalfWidth + 0.45), halfT + 1.3, 0]}
+            />
+            <CuboidCollider
+              args={[0.45, 1.3, seg.length / 2]}
+              position={[oq.rampHalfWidth + 0.45, halfT + 1.3, 0]}
+            />
+          </RigidBody>
         );
       })}
 
-      {/* Solid hillside mass strictly behind rampEndZ (top sits 4cm under cobblestone road) */}
-      <mesh
-        position={[0, oq.elevation / 2 - 0.04, plateauCenterZ]}
-        receiveShadow={enableShadows}
-      >
-        <boxGeometry args={[128, oq.elevation, plateauDepth]} />
-        <meshStandardMaterial color="#BFA07A" roughness={0.96} />
-      </mesh>
-
-      {/* Hilltop plateau physics ground (+Z edge EXACTLY flush with rampEndZ at y = elevation) */}
+      {/* Hilltop plateau physics ground & well */}
       <RigidBody type="fixed" colliders={false} friction={1.0}>
         <CuboidCollider
           args={[oq.plazaRadius + 22, 1.0, plateauDepth / 2]}
@@ -267,10 +329,6 @@ export function OldQuarterZone({ enableShadows, registerZoneGroup }: OldQuarterZ
           args={[0.6, 2.5, streetLen / 2]}
           position={[oq.streetSpanHalf + 0.6, oq.elevation + 2.5, streetCenterZ]}
         />
-      </RigidBody>
-
-      {/* Central hilltop stone well collider */}
-      <RigidBody type="fixed" colliders={false}>
         <CylinderCollider args={[2.0, oq.wellRadius]} position={[0, oq.elevation + 2.0, oq.plazaZ]} />
       </RigidBody>
 
@@ -287,123 +345,68 @@ export function OldQuarterZone({ enableShadows, registerZoneGroup }: OldQuarterZ
         </RigidBody>
       ))}
 
-      {/* Hilltop cobblestone street & turnaround square (flush with ramp top at rampEndZ) */}
+      {/* Merged ramp slabs, curbs, skirts, hillside mass & sidewalks (1 draw call!) */}
+      {mergedTerrainGeo && (
+        <mesh geometry={mergedTerrainGeo} material={vertexMat} receiveShadow={enableShadows} />
+      )}
+
+      {/* Hilltop cobblestone street & turnaround square */}
       <mesh
         position={[0, oq.elevation + 0.008, streetCenterZ]}
         rotation={[-Math.PI / 2, 0, 0]}
+        material={streetMat}
         receiveShadow={enableShadows}
       >
         <planeGeometry args={[oq.streetHalfWidth * 2 + 2.0, streetLen]} />
-        <meshStandardMaterial color="#665E54" roughness={0.94} />
       </mesh>
       <mesh
         position={[0, oq.elevation + 0.014, oq.plazaZ]}
         rotation={[-Math.PI / 2, 0, 0]}
+        material={plazaMat}
         receiveShadow={enableShadows}
       >
-        <circleGeometry args={[oq.plazaRadius, 24]} />
-        <meshStandardMaterial color="#6B6257" roughness={0.94} />
+        <circleGeometry args={[oq.plazaRadius, 20]} />
       </mesh>
-      {/* Narrow stone sidewalks */}
-      {[-1, 1].map((side) => (
-        <mesh
-          key={`oq-sw-${side}`}
-          position={[side * (oq.streetHalfWidth + 1.75), oq.elevation + 0.04, streetCenterZ]}
-          rotation={[-Math.PI / 2, 0, 0]}
-        >
-          <planeGeometry args={[3.5, streetLen]} />
-          <meshStandardMaterial color="#C8B79D" roughness={0.9} />
-        </mesh>
-      ))}
 
       {/* CULLED VISUAL GROUP */}
       <group ref={(g) => registerZoneGroup(oq.id, g)}>
-        {/* Old-quarter plaza perimeter walls */}
-        {plazaWalls.map((pw) => (
-          <group key={`vis-${pw.key}`} position={pw.pos} rotation={[0, pw.rotY, 0]}>
-            <mesh receiveShadow={enableShadows}>
-              <boxGeometry args={[pw.len, 2.1, 1.0]} />
-              <meshStandardMaterial color={PALETTE.sandstoneB} roughness={0.88} />
-            </mesh>
-            <mesh position={[0, 1.15, 0]}>
-              <boxGeometry args={[pw.len + 0.1, 0.22, 1.16]} />
-              <meshStandardMaterial color={oq.accentColor} roughness={0.82} />
-            </mesh>
-          </group>
-        ))}
+        {/* Merged plaza walls + well + welcome arch (1 draw call!) */}
+        {mergedStaticGeo && (
+          <mesh
+            geometry={mergedStaticGeo}
+            material={vertexMat}
+            castShadow={enableShadows}
+            receiveShadow={enableShadows}
+          />
+        )}
 
-        {/* Hilltop center landmark: old stone well & olive shade canopy */}
-        <group position={[0, oq.elevation, oq.plazaZ]}>
-          <mesh position={[0, 0.65, 0]} castShadow={enableShadows} receiveShadow={enableShadows}>
-            <cylinderGeometry args={[oq.wellRadius, oq.wellRadius + 0.22, 1.3, 10]} />
-            <meshStandardMaterial color="#B8A68C" roughness={0.9} />
-          </mesh>
-          <mesh position={[0, 1.15, 0]}>
-            <cylinderGeometry args={[oq.wellRadius - 0.35, oq.wellRadius - 0.35, 0.2, 10]} />
-            <meshStandardMaterial color="#27404C" roughness={0.25} />
-          </mesh>
-          {[-1.5, 1.5].map((px, i) => (
-            <mesh key={i} position={[px, 2.4, 0]}>
-              <boxGeometry args={[0.24, 2.6, 0.24]} />
-              <meshStandardMaterial color="#5C3B22" roughness={0.82} />
-            </mesh>
-          ))}
-          <mesh position={[0, 3.7, 0]}>
-            <boxGeometry args={[3.8, 0.24, 1.4]} />
-            <meshStandardMaterial color="#6D472A" roughness={0.82} />
-          </mesh>
-          {/* Decorative archway spanning the hilltop street entry */}
-        </group>
-
-        {/* Overhead old stone arch welcoming drivers at top of hill (pillars clear of road) */}
-        <group position={[0, oq.elevation, oq.rampEndZ - 4]}>
-          {[-7.8, 7.8].map((ax, i) => (
-            <mesh key={i} position={[ax, 3.6, 0]}>
-              <boxGeometry args={[1.5, 7.2, 1.7]} />
-              <meshStandardMaterial color={PALETTE.sandstoneC} roughness={0.86} />
-            </mesh>
-          ))}
-          <mesh position={[0, 7.2, 0]}>
-            <boxGeometry args={[17.1, 1.35, 1.7]} />
-            <meshStandardMaterial color={PALETTE.sandstoneB} roughness={0.86} />
-          </mesh>
-        </group>
-
-        {/* Instanced dense small stone houses */}
         <instancedMesh
           ref={facadeRef}
           args={[undefined, undefined, layout.houses.length]}
+          material={instancedMat}
           castShadow={enableShadows}
           receiveShadow={enableShadows}
         >
           <boxGeometry args={[1, 1, 1]} />
-          <meshStandardMaterial roughness={0.9} metalness={0.01} />
         </instancedMesh>
-        <instancedMesh ref={roofTrimRef} args={[undefined, undefined, layout.houses.length]}>
+        <instancedMesh ref={roofTrimRef} args={[undefined, undefined, layout.houses.length]} material={roofTrimMat}>
           <boxGeometry args={[1, 1, 1]} />
-          <meshStandardMaterial color={oq.accentColor} roughness={0.84} />
         </instancedMesh>
-        <instancedMesh ref={shutterRef} args={[undefined, undefined, layout.houses.length]}>
+        <instancedMesh ref={shutterRef} args={[undefined, undefined, layout.houses.length]} material={instancedMat}>
           <boxGeometry args={[1, 1, 1]} />
-          <meshStandardMaterial roughness={0.7} metalness={0.2} />
         </instancedMesh>
 
-        {/* Instanced lanterns & olive trees */}
-        <instancedMesh ref={lampPoleRef} args={[undefined, undefined, layout.lamps.length]}>
-          <cylinderGeometry args={[0.06, 0.08, 4.0, 6]} />
-          <meshStandardMaterial color={PALETTE.nightBlue} roughness={0.55} metalness={0.4} />
+        <instancedMesh ref={lampPoleRef} args={[undefined, undefined, layout.lamps.length]} material={poleMat}>
+          <cylinderGeometry args={[0.06, 0.08, 4.0, 5]} />
         </instancedMesh>
-        <instancedMesh ref={lampBulbRef} args={[undefined, undefined, layout.lamps.length]}>
-          <sphereGeometry args={[0.2, 6, 6]} />
-          <meshStandardMaterial color={PALETTE.warmBulb} emissive="#FFB94D" emissiveIntensity={1.5} roughness={0.2} />
+        <instancedMesh ref={lampBulbRef} args={[undefined, undefined, layout.lamps.length]} material={bulbMat}>
+          <sphereGeometry args={[0.2, 5, 4]} />
         </instancedMesh>
-        <instancedMesh ref={trunkRef} args={[undefined, undefined, layout.trees.length]}>
-          <cylinderGeometry args={[0.1, 0.15, 1.4, 6]} />
-          <meshStandardMaterial color="#6D4C34" roughness={0.92} />
+        <instancedMesh ref={trunkRef} args={[undefined, undefined, layout.trees.length]} material={trunkMat}>
+          <cylinderGeometry args={[0.1, 0.15, 1.4, 5]} />
         </instancedMesh>
-        <instancedMesh ref={canopyRef} args={[undefined, undefined, layout.trees.length]}>
+        <instancedMesh ref={canopyRef} args={[undefined, undefined, layout.trees.length]} material={instancedMat}>
           <dodecahedronGeometry args={[1.05, 0]} />
-          <meshStandardMaterial roughness={0.86} />
         </instancedMesh>
       </group>
     </group>

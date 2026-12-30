@@ -81,8 +81,8 @@ export const RENDER_CONFIG = {
       pixelRatioCap: 1.5,
       shadows: true,
       shadowMapSize: 1024,
-      enableRimLight: true,
-      enableLampGlowLights: true,
+      enableRimLight: false,
+      enableLampGlowLights: false,
       antialias: true,
     },
   } as Record<
@@ -105,6 +105,8 @@ export const DEBUG_CONFIG = {
   showInputOverlay: false,
   /** Set to true to display Rapier physics collider wireframes in the 3D scene */
   showColliders: false,
+  /** Set to true to display live FPS, draw calls, triangles, geometries & textures */
+  showPerfOverlay: false,
 } as const;
 
 export const ARABIC_TEXT = {
@@ -125,6 +127,7 @@ export const ARABIC_TEXT = {
     graphics: 'جودة الرسومات',
     graphicsLow: 'خفيفة',
     graphicsHigh: 'عالية',
+    perfOverlay: 'إحصائيات الأداء',
     on: 'شغّال',
     off: 'مطفي',
     marketPrice: 'سعر صحن الحمص الرائج',

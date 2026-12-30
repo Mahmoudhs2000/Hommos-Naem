@@ -36,6 +36,7 @@ export interface GameSettings {
   vibrationEnabled: boolean;
   graphicsQuality: GraphicsQuality;
   marketPrice: number;
+  showPerfOverlay: boolean;
 }
 
 const DEFAULT_SETTINGS: GameSettings = {
@@ -44,6 +45,7 @@ const DEFAULT_SETTINGS: GameSettings = {
   vibrationEnabled: true,
   graphicsQuality: 'high',
   marketPrice: getDifficultyConfig().orders.defaultMarketPrice,
+  showPerfOverlay: false,
 };
 
 let plateIdCounter = 1;
@@ -73,6 +75,7 @@ function loadPersistedSettings(): GameSettings {
       vibrationEnabled: typeof parsed.vibrationEnabled === 'boolean' ? parsed.vibrationEnabled : DEFAULT_SETTINGS.vibrationEnabled,
       graphicsQuality: parsed.graphicsQuality === 'low' || parsed.graphicsQuality === 'high' ? parsed.graphicsQuality : DEFAULT_SETTINGS.graphicsQuality,
       marketPrice: Math.max(minPrice, rawPrice),
+      showPerfOverlay: typeof parsed.showPerfOverlay === 'boolean' ? parsed.showPerfOverlay : DEFAULT_SETTINGS.showPerfOverlay,
     };
   } catch {
     return DEFAULT_SETTINGS;
@@ -220,7 +223,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   isAppHidden: false,
   modelStatuses: {
     van: 'pending',
-    man: 'pending',
+    man: 'loaded',
   },
   loadingComplete: false,
 
@@ -534,23 +537,22 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       }
     }
 
-    if (changed || nextSpawn !== state.nextOrderInSec) {
-      // Only push state update if visible orders changed or queue timer crossed a second
-      if (changed) {
-        set((prev) => ({
-          orders: updatedOrders,
-          nextOrderInSec: nextSpawn,
-          nearOrderCustomerId: updatedOrders.some((o) => o.id === prev.nearOrderCustomerId)
-            ? prev.nearOrderCustomerId
-            : null,
-          ...(clearNavForExpired
-            ? { navDestination: null, navRoute: null, navRouteTick: prev.navRouteTick + 1 }
-            : {}),
-          ...(expiredToast ? { toastMessage: expiredToast, toastTick: prev.toastTick + 1 } : {}),
-        }));
-      } else {
-        set({ nextOrderInSec: nextSpawn });
-      }
+    const prevQueueWhole = Math.ceil(state.nextOrderInSec);
+    const nextQueueWhole = Math.ceil(nextSpawn);
+    if (changed) {
+      set((prev) => ({
+        orders: updatedOrders,
+        nextOrderInSec: nextSpawn,
+        nearOrderCustomerId: updatedOrders.some((o) => o.id === prev.nearOrderCustomerId)
+          ? prev.nearOrderCustomerId
+          : null,
+        ...(clearNavForExpired
+          ? { navDestination: null, navRoute: null, navRouteTick: prev.navRouteTick + 1 }
+          : {}),
+        ...(expiredToast ? { toastMessage: expiredToast, toastTick: prev.toastTick + 1 } : {}),
+      }));
+    } else if (nextQueueWhole !== prevQueueWhole) {
+      set({ nextOrderInSec: nextSpawn });
     }
   },
 

@@ -14,7 +14,6 @@ export function resolveAssetUrl(relativePath: string): string {
 
 export const MODEL_PATHS = {
   van: resolveAssetUrl('models/van.glb'),
-  man: resolveAssetUrl('models/man.glb'),
 } as const;
 
 export type AudioTrackKey = 'menuMusic' | 'click' | 'start' | 'toggle' | 'back';

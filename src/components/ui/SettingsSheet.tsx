@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Coins, Music, Smartphone, Sparkles, Volume2 } from 'lucide-react';
+import { Activity, Coins, Music, Smartphone, Sparkles, Volume2 } from 'lucide-react';
 import { getDifficultyConfig } from '@/src/config/difficulty';
 import { ARABIC_TEXT, type GraphicsQuality } from '@/src/config/gameConfig';
 import { audioManager } from '@/src/services/audio';
@@ -114,6 +114,12 @@ export function SettingsSheet() {
           label={ARABIC_TEXT.settings.vibration}
           checked={settings.vibrationEnabled}
           onToggle={() => updateSettings({ vibrationEnabled: !settings.vibrationEnabled })}
+        />
+        <ToggleRow
+          icon={<Activity className="h-5 w-5" strokeWidth={2.5} />}
+          label={ARABIC_TEXT.settings.perfOverlay}
+          checked={settings.showPerfOverlay}
+          onToggle={() => updateSettings({ showPerfOverlay: !settings.showPerfOverlay })}
         />
 
         {/* Graphics quality selector */}

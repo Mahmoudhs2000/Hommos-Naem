@@ -1,8 +1,15 @@
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { CuboidCollider, RigidBody } from '@react-three/rapier';
 import * as THREE from 'three';
 import { PALETTE } from '@/src/config/gameConfig';
 import { TOWN_LAYOUT } from '@/src/config/townLayout';
+import {
+  buildMergedColoredGeometry,
+  type ColoredGeometryPart,
+  getSharedInstancedLambertMaterial,
+  getSharedLambertMaterial,
+  getSharedVertexLambertMaterial,
+} from '@/src/components/three/utils/perfGeometry';
 import { buildPlazaArcWalls, finalizeInstancedMesh, seeded } from './townMath';
 
 interface FarmZoneProps {
@@ -14,10 +21,9 @@ const _dummy = new THREE.Object3D();
 const _color = new THREE.Color();
 
 /**
- * مزرعة بيت كمونة — rural farm outside town (~60s drive from the shop).
- * Features a packed-earth branch road, wide turnaround yard, composite Syrian
- * farmhouse, storage barn, crop fields, rustic wooden fences, hay bales, and
- * an olive tree grove (all heavily instanced for 60 FPS on Android).
+ * مزرعة بيت كمونة — rural farm outside town.
+ * All yard fences, farmhouse, barn, water tower, guardhouse & shed merge into
+ * 1 vertex-colored Lambert draw call; groves/fences/crops/hay remain InstancedMeshes.
  */
 export function FarmZone({ enableShadows, registerZoneGroup }: FarmZoneProps) {
   const farm = TOWN_LAYOUT.farm;
@@ -34,12 +40,64 @@ export function FarmZone({ enableShadows, registerZoneGroup }: FarmZoneProps) {
         farm.yardRadius,
         1.45,
         farm.branchHalfWidth + 1.2,
-        -Math.PI / 2, // opens toward -X (incoming rural road)
+        -Math.PI / 2,
         12,
         'farm-fw',
       ),
     [farm],
   );
+
+  // Merge all static farm buildings and yard perimeter fences into 1 draw call
+  const mergedStaticGeo = useMemo(() => {
+    const parts: ColoredGeometryPart[] = [];
+    for (const fw of yardFences) {
+      parts.push(
+        { geo: new THREE.BoxGeometry(fw.len, 0.2, 0.16), color: '#6D4A2E', position: [fw.pos[0], fw.pos[1] - 0.15, fw.pos[2]], rotation: [0, fw.rotY, 0] },
+        { geo: new THREE.BoxGeometry(fw.len, 0.2, 0.16), color: '#6D4A2E', position: [fw.pos[0], fw.pos[1] + 0.42, fw.pos[2]], rotation: [0, fw.rotY, 0] },
+      );
+    }
+
+    // Farmhouse (North edge)
+    const fx = farm.yardX;
+    const fz = farm.junctionZ - farm.yardRadius - 6.5;
+    parts.push(
+      { geo: new THREE.BoxGeometry(14, 5.4, 9.5), color: PALETTE.sandstoneC, position: [fx, 2.7, fz] },
+      { geo: new THREE.ConeGeometry(10.4, 2.8, 4), color: PALETTE.terracotta, position: [fx, 6.65, fz], rotation: [0, Math.PI / 4, 0] },
+      { geo: new THREE.BoxGeometry(11.2, 0.26, 2.6), color: '#6D472A', position: [fx, 3.2, fz + 5.9] },
+      { geo: new THREE.BoxGeometry(1.6, 2.6, 0.16), color: '#5A3921', position: [fx, 1.3, fz + 4.82] },
+      { geo: new THREE.BoxGeometry(1.4, 1.25, 0.14), color: '#FFD994', position: [fx - 3.4, 2.2, fz + 4.82] },
+      { geo: new THREE.BoxGeometry(1.4, 1.25, 0.14), color: '#FFD994', position: [fx + 3.4, 2.2, fz + 4.82] },
+      { geo: new THREE.BoxGeometry(0.9, 2.2, 0.9), color: '#9E6E52', position: [fx + 4.2, 7.1, fz - 1.2] },
+    );
+    for (const px of [-4.8, -1.6, 1.6, 4.8]) {
+      parts.push({ geo: new THREE.BoxGeometry(0.28, 3.2, 0.28), color: '#5C3B22', position: [fx + px, 1.6, fz + 6.9] });
+    }
+
+    // Storage barn (East edge)
+    const bx = farm.yardX + farm.yardRadius + 6.5;
+    const bz = farm.junctionZ - 6;
+    parts.push(
+      { geo: new THREE.BoxGeometry(8.5, 4.6, 12.0), color: '#DFC9A4', position: [bx, 2.3, bz] },
+      { geo: new THREE.BoxGeometry(9.0, 0.5, 12.6), color: PALETTE.parsleyGreen, position: [bx, 4.85, bz] },
+      { geo: new THREE.BoxGeometry(0.16, 3.0, 3.6), color: '#5A3921', position: [bx - 4.32, 1.5, bz] },
+    );
+
+    // Water tank tower, guardhouse & shed
+    parts.push(
+      { geo: new THREE.CylinderGeometry(0.25, 0.35, 5.2, 6), color: '#5A636E', position: [farm.yardX + 18, 2.6, farm.junctionZ - 22] },
+      { geo: new THREE.CylinderGeometry(1.65, 1.65, 1.8, 10), color: '#DCE5EA', position: [farm.yardX + 18, 5.6, farm.junctionZ - 22] },
+      { geo: new THREE.BoxGeometry(6.2, 3.8, 5.8), color: PALETTE.sandstoneB, position: [farm.yardX - 24, 1.9, farm.junctionZ - 19] },
+      { geo: new THREE.BoxGeometry(8.2, 3.8, 5.2), color: '#C89F74', position: [farm.yardX + 10, 1.9, farm.junctionZ + farm.yardRadius + 4.8] },
+    );
+
+    return buildMergedColoredGeometry(parts);
+  }, [yardFences, farm]);
+
+  useEffect(() => {
+    return () => {
+      mergedStaticGeo?.dispose();
+    };
+  }, [mergedStaticGeo]);
 
   const layout = useMemo(() => {
     const oliveTrees: { x: number; z: number; scale: number }[] = [];
@@ -49,7 +107,6 @@ export function FarmZone({ enableShadows, registerZoneGroup }: FarmZoneProps) {
     const hayBales: { x: number; z: number; rotY: number }[] = [];
     let seed = 909;
 
-    // Olive grove flanking both sides of the rural branch road and around the farm
     for (let x = 28; x < farm.yardX - 18; x += 26) {
       oliveTrees.push({ x: x + seeded(seed++) * 6, z: farm.junctionZ - 14 - seeded(seed++) * 8, scale: 1.05 + seeded(seed++) * 0.35 });
       oliveTrees.push({ x: x + seeded(seed++) * 6, z: farm.junctionZ + 14 + seeded(seed++) * 8, scale: 1.05 + seeded(seed++) * 0.35 });
@@ -57,7 +114,7 @@ export function FarmZone({ enableShadows, registerZoneGroup }: FarmZoneProps) {
     for (let i = 0; i < 18; i++) {
       const a = (i / 18) * Math.PI * 2;
       const r = farm.yardRadius + 16 + seeded(seed++) * 18;
-      if (Math.cos(a) < -0.55 && Math.abs(Math.sin(a)) < 0.35) continue; // keep road open
+      if (Math.cos(a) < -0.55 && Math.abs(Math.sin(a)) < 0.35) continue;
       oliveTrees.push({
         x: farm.yardX + Math.cos(a) * r,
         z: farm.junctionZ + Math.sin(a) * r,
@@ -65,7 +122,6 @@ export function FarmZone({ enableShadows, registerZoneGroup }: FarmZoneProps) {
       });
     }
 
-    // Wooden fence rails running along both sides of the rural road
     for (let x = 18; x < farm.yardX - farm.yardRadius; x += 10) {
       fencePosts.push({ x, z: farm.junctionZ - (farm.branchHalfWidth + 1.1) });
       fencePosts.push({ x, z: farm.junctionZ + (farm.branchHalfWidth + 1.1) });
@@ -75,7 +131,6 @@ export function FarmZone({ enableShadows, registerZoneGroup }: FarmZoneProps) {
       }
     }
 
-    // Neat plowed crop rows (wheat gold & irrigated green) on both sides of the rural road
     for (let r = 0; r < 6; r++) {
       cropRows.push({
         x: 155,
@@ -93,7 +148,6 @@ export function FarmZone({ enableShadows, registerZoneGroup }: FarmZoneProps) {
       });
     }
 
-    // Scattered hay bales around the edge of the yard
     [
       [farm.yardX - 18, farm.junctionZ + 14],
       [farm.yardX - 15.5, farm.junctionZ + 15.2],
@@ -175,9 +229,18 @@ export function FarmZone({ enableShadows, registerZoneGroup }: FarmZoneProps) {
   const sideWallLen = Math.max(12, farm.yardX - farm.yardRadius - roadStartX);
   const sideWallCenterX = roadStartX + sideWallLen / 2;
 
+  const vertexMat = useMemo(() => getSharedVertexLambertMaterial(), []);
+  const instancedMat = useMemo(() => getSharedInstancedLambertMaterial(), []);
+  const dirtRoadMat = useMemo(() => getSharedLambertMaterial('#8F7558'), []);
+  const dirtYardMat = useMemo(() => getSharedLambertMaterial('#A38664'), []);
+  const postMat = useMemo(() => getSharedLambertMaterial('#5C3B22'), []);
+  const railMat = useMemo(() => getSharedLambertMaterial('#7B5434'), []);
+  const hayMat = useMemo(() => getSharedLambertMaterial('#D8A743'), []);
+  const trunkMat = useMemo(() => getSharedLambertMaterial('#6B4A32'), []);
+
   return (
     <group name="farm_beit_kammouneh">
-      {/* ALWAYS-ACTIVE PHYSICS: rural road side fences & yard perimeter */}
+      {/* ALWAYS-ACTIVE FIXED PHYSICS */}
       <RigidBody type="fixed" colliders={false}>
         <CuboidCollider
           args={[sideWallLen / 2, 1.5, 0.5]}
@@ -200,143 +263,43 @@ export function FarmZone({ enableShadows, registerZoneGroup }: FarmZoneProps) {
         </RigidBody>
       ))}
 
-      {/* Packed-earth rural road & dirt turnaround yard */}
-      <mesh position={[roadCenterX, 0.008, farm.junctionZ]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow={enableShadows}>
+      {/* Packed-earth rural road & turnaround yard */}
+      <mesh position={[roadCenterX, 0.008, farm.junctionZ]} rotation={[-Math.PI / 2, 0, 0]} material={dirtRoadMat} receiveShadow={enableShadows}>
         <planeGeometry args={[roadLen, farm.branchHalfWidth * 2]} />
-        <meshStandardMaterial color="#8F7558" roughness={0.96} />
       </mesh>
-      <mesh position={[farm.yardX, 0.01, farm.junctionZ]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow={enableShadows}>
-        <circleGeometry args={[farm.yardRadius, 24]} />
-        <meshStandardMaterial color="#A38664" roughness={0.96} />
+      <mesh position={[farm.yardX, 0.01, farm.junctionZ]} rotation={[-Math.PI / 2, 0, 0]} material={dirtYardMat} receiveShadow={enableShadows}>
+        <circleGeometry args={[farm.yardRadius, 20]} />
       </mesh>
 
       {/* CULLED VISUAL GROUP */}
       <group ref={(g) => registerZoneGroup(farm.id, g)}>
-        {/* Yard wooden perimeter fences */}
-        {yardFences.map((fw) => (
-          <group key={`vis-${fw.key}`} position={fw.pos} rotation={[0, fw.rotY, 0]}>
-            <mesh position={[0, -0.15, 0]}>
-              <boxGeometry args={[fw.len, 0.2, 0.16]} />
-              <meshStandardMaterial color="#6D4A2E" roughness={0.9} />
-            </mesh>
-            <mesh position={[0, 0.42, 0]}>
-              <boxGeometry args={[fw.len, 0.2, 0.16]} />
-              <meshStandardMaterial color="#6D4A2E" roughness={0.9} />
-            </mesh>
-          </group>
-        ))}
+        {/* Merged yard fences + farmhouse + barn + tower + guardhouse + shed (1 draw call!) */}
+        {mergedStaticGeo && (
+          <mesh
+            geometry={mergedStaticGeo}
+            material={vertexMat}
+            castShadow={enableShadows}
+            receiveShadow={enableShadows}
+          />
+        )}
 
-        {/* Composite Syrian farmhouse on the North edge of the farm yard */}
-        <group position={[farm.yardX, 0, farm.junctionZ - farm.yardRadius - 6.5]}>
-          {/* Main stone house */}
-          <mesh position={[0, 2.7, 0]} castShadow={enableShadows} receiveShadow={enableShadows}>
-            <boxGeometry args={[14, 5.4, 9.5]} />
-            <meshStandardMaterial color={PALETTE.sandstoneC} roughness={0.88} />
-          </mesh>
-          {/* Sloped terracotta roof */}
-          <mesh position={[0, 6.65, 0]} rotation={[0, Math.PI / 4, 0]} castShadow={enableShadows}>
-            <coneGeometry args={[10.4, 2.8, 4]} />
-            <meshStandardMaterial color={PALETTE.terracotta} roughness={0.8} />
-          </mesh>
-          {/* Front shaded porch roof & columns */}
-          <mesh position={[0, 3.2, 5.9]}>
-            <boxGeometry args={[11.2, 0.26, 2.6]} />
-            <meshStandardMaterial color="#6D472A" roughness={0.82} />
-          </mesh>
-          {[-4.8, -1.6, 1.6, 4.8].map((px, i) => (
-            <mesh key={i} position={[px, 1.6, 6.9]}>
-              <boxGeometry args={[0.28, 3.2, 0.28]} />
-              <meshStandardMaterial color="#5C3B22" roughness={0.84} />
-            </mesh>
-          ))}
-          {/* Wooden door & glowing windows */}
-          <mesh position={[0, 1.3, 4.82]}>
-            <boxGeometry args={[1.6, 2.6, 0.16]} />
-            <meshStandardMaterial color="#5A3921" roughness={0.78} />
-          </mesh>
-          {[-3.4, 3.4].map((wx, i) => (
-            <mesh key={i} position={[wx, 2.2, 4.82]}>
-              <boxGeometry args={[1.4, 1.25, 0.14]} />
-              <meshStandardMaterial color="#FFD994" emissive="#E89B3C" emissiveIntensity={0.35} roughness={0.32} />
-            </mesh>
-          ))}
-          {/* Chimney */}
-          <mesh position={[4.2, 7.1, -1.2]}>
-            <boxGeometry args={[0.9, 2.2, 0.9]} />
-            <meshStandardMaterial color="#9E6E52" roughness={0.9} />
-          </mesh>
-        </group>
-
-        {/* Olive storage barn (East side of yard) */}
-        <group position={[farm.yardX + farm.yardRadius + 6.5, 0, farm.junctionZ - 6]}>
-          <mesh position={[0, 2.3, 0]} castShadow={enableShadows}>
-            <boxGeometry args={[8.5, 4.6, 12.0]} />
-            <meshStandardMaterial color="#DFC9A4" roughness={0.88} />
-          </mesh>
-          <mesh position={[0, 4.85, 0]}>
-            <boxGeometry args={[9.0, 0.5, 12.6]} />
-            <meshStandardMaterial color={PALETTE.parsleyGreen} roughness={0.78} />
-          </mesh>
-          <mesh position={[-4.32, 1.5, 0]}>
-            <boxGeometry args={[0.16, 3.0, 3.6]} />
-            <meshStandardMaterial color="#5A3921" roughness={0.8} />
-          </mesh>
-        </group>
-
-        {/* Water tank tower beside the barn */}
-        <group position={[farm.yardX + 18, 0, farm.junctionZ - 22]}>
-          <mesh position={[0, 2.6, 0]}>
-            <cylinderGeometry args={[0.25, 0.35, 5.2, 6]} />
-            <meshStandardMaterial color="#5A636E" roughness={0.6} metalness={0.4} />
-          </mesh>
-          <mesh position={[0, 5.6, 0]}>
-            <cylinderGeometry args={[1.65, 1.65, 1.8, 10]} />
-            <meshStandardMaterial color="#DCE5EA" roughness={0.45} metalness={0.22} />
-          </mesh>
-        </group>
-
-        {/* Small guardhouse (West side of yard) */}
-        <mesh position={[farm.yardX - 24, 1.9, farm.junctionZ - 19]} castShadow={enableShadows}>
-          <boxGeometry args={[6.2, 3.8, 5.8]} />
-          <meshStandardMaterial color={PALETTE.sandstoneB} roughness={0.88} />
-        </mesh>
-
-        {/* Southern storage shed */}
-        <mesh position={[farm.yardX + 10, 1.9, farm.junctionZ + farm.yardRadius + 4.8]}>
-          <boxGeometry args={[8.2, 3.8, 5.2]} />
-          <meshStandardMaterial color="#C89F74" roughness={0.9} />
-        </mesh>
-
-        {/* Instanced plowed crop fields */}
-        <instancedMesh ref={cropRef} args={[undefined, undefined, layout.cropRows.length]}>
+        <instancedMesh ref={cropRef} args={[undefined, undefined, layout.cropRows.length]} material={instancedMat}>
           <boxGeometry args={[1, 1, 1]} />
-          <meshStandardMaterial roughness={0.95} />
         </instancedMesh>
-
-        {/* Instanced rural wooden fences */}
-        <instancedMesh ref={postRef} args={[undefined, undefined, layout.fencePosts.length]}>
+        <instancedMesh ref={postRef} args={[undefined, undefined, layout.fencePosts.length]} material={postMat}>
           <boxGeometry args={[0.24, 1.45, 0.24]} />
-          <meshStandardMaterial color="#5C3B22" roughness={0.9} />
         </instancedMesh>
-        <instancedMesh ref={railRef} args={[undefined, undefined, layout.fenceRails.length]}>
+        <instancedMesh ref={railRef} args={[undefined, undefined, layout.fenceRails.length]} material={railMat}>
           <boxGeometry args={[1, 1, 1]} />
-          <meshStandardMaterial color="#7B5434" roughness={0.88} />
         </instancedMesh>
-
-        {/* Instanced hay bales */}
-        <instancedMesh ref={hayRef} args={[undefined, undefined, layout.hayBales.length]}>
-          <cylinderGeometry args={[0.85, 0.85, 1.25, 8]} />
-          <meshStandardMaterial color="#D8A743" roughness={0.96} />
+        <instancedMesh ref={hayRef} args={[undefined, undefined, layout.hayBales.length]} material={hayMat}>
+          <cylinderGeometry args={[0.85, 0.85, 1.25, 7]} />
         </instancedMesh>
-
-        {/* Instanced olive grove */}
-        <instancedMesh ref={trunkRef} args={[undefined, undefined, layout.oliveTrees.length]}>
-          <cylinderGeometry args={[0.12, 0.17, 1.45, 6]} />
-          <meshStandardMaterial color="#6B4A32" roughness={0.92} />
+        <instancedMesh ref={trunkRef} args={[undefined, undefined, layout.oliveTrees.length]} material={trunkMat}>
+          <cylinderGeometry args={[0.12, 0.17, 1.45, 5]} />
         </instancedMesh>
-        <instancedMesh ref={canopyRef} args={[undefined, undefined, layout.oliveTrees.length]}>
+        <instancedMesh ref={canopyRef} args={[undefined, undefined, layout.oliveTrees.length]} material={instancedMat}>
           <dodecahedronGeometry args={[1.15, 0]} />
-          <meshStandardMaterial roughness={0.88} />
         </instancedMesh>
       </group>
     </group>

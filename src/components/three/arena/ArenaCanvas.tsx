@@ -8,7 +8,7 @@ import { TOWN_LAYOUT } from '@/src/config/townLayout';
 import { useGameStore } from '@/src/store/gameStore';
 import { detectSoftwareGl } from '@/src/components/three/utils/isSoftwareGl';
 import { GoldenHourSky } from '@/src/components/three/GoldenHourSky';
-import { RoomEnvLight } from '@/src/components/three/RoomEnvLight';
+import { PerfStatsProbe } from '@/src/components/three/PerfStatsProbe';
 import { NavigationWorldLayer } from '@/src/components/three/world/NavigationWorldLayer';
 import { OrderCustomersLayer } from '@/src/components/three/world/OrderCustomersLayer';
 import { TownEnvironment } from '@/src/components/three/world/TownEnvironment';
@@ -18,8 +18,8 @@ import { VanController } from './VanController';
 import { type ArenaRuntimeRefs, createArenaRuntimeRefs } from './arenaTypes';
 
 /**
- * Moves the single directional key light with the active player/van position
- * (snapped to a 2m grid) so crisp shadows follow you everywhere across town.
+ * Single directional key sun light following the active player/van
+ * (snapped to a 2m grid) so shadows stay crisp across town.
  */
 function FollowShadowLight({
   enableShadows,
@@ -51,7 +51,7 @@ function FollowShadowLight({
       ref={lightRef}
       position={[20, 32, 18]}
       color="#FFD696"
-      intensity={2.25}
+      intensity={2.35}
       castShadow={enableShadows}
       shadow-mapSize-width={shadowSize}
       shadow-mapSize-height={shadowSize}
@@ -71,6 +71,7 @@ export function ArenaCanvas() {
   const graphicsQuality = useGameStore((s) => s.settings.graphicsQuality);
   const isAppHidden = useGameStore((s) => s.isAppHidden);
   const worldPaused = useGameStore((s) => s.worldPaused);
+  const unloadPanelOpen = useGameStore((s) => s.unloadPanelOpen);
   const mapOpen = useGameStore((s) => s.mapOpen);
   const ordersPanelOpen = useGameStore((s) => s.ordersPanelOpen);
   const pendingPaymentOrderId = useGameStore((s) => s.pendingPaymentOrderId);
@@ -93,6 +94,15 @@ export function ArenaCanvas() {
   const shadowSize = quality.shadowMapSize;
   const perf = TOWN_LAYOUT.performance;
 
+  const isPaused =
+    worldPaused ||
+    unloadPanelOpen ||
+    mapOpen ||
+    ordersPanelOpen ||
+    pendingPaymentOrderId !== null ||
+    activeModal !== 'none' ||
+    isAppHidden;
+
   const runtimeRefs = useMemo(() => createArenaRuntimeRefs(), [worldSessionId]);
 
   if (contextLost) {
@@ -114,7 +124,7 @@ export function ArenaCanvas() {
         key={worldSessionId}
         className="touch-control-surface"
         style={{ touchAction: 'none' }}
-        frameloop={isAppHidden ? 'never' : 'always'}
+        frameloop={isPaused ? 'never' : 'always'}
         dpr={pixelRatio}
         shadows={enableShadows ? 'soft' : false}
         camera={{
@@ -152,31 +162,19 @@ export function ArenaCanvas() {
         <fog attach="fog" args={[PALETTE.fogColor, perf.fogNear, perf.fogFar]} />
 
         <GoldenHourSky />
-        <RoomEnvLight />
 
-        <hemisphereLight args={['#B8D0F0', '#C98A52', 0.88]} />
+        <hemisphereLight args={['#B8D0F0', '#C98A52', 0.96]} />
         <FollowShadowLight
           enableShadows={enableShadows}
           shadowSize={shadowSize}
           runtimeRefs={runtimeRefs}
         />
 
-        {quality.enableRimLight && (
-          <directionalLight position={[-18, 16, -28]} color="#FFA95C" intensity={0.74} />
-        )}
-
         <Suspense fallback={null}>
           <Physics
             debug={DEBUG_CONFIG.showColliders}
             gravity={[0, STREET_WORLD.gravity, 0]}
-            paused={
-              worldPaused ||
-              mapOpen ||
-              ordersPanelOpen ||
-              pendingPaymentOrderId !== null ||
-              activeModal !== 'none' ||
-              isAppHidden
-            }
+            paused={isPaused}
             timeStep={1 / 60}
           >
             <TownEnvironment enableShadows={enableShadows} />
@@ -188,6 +186,7 @@ export function ArenaCanvas() {
         <OrderCustomersLayer enableShadows={enableShadows} />
         <NavigationWorldLayer runtimeRefs={runtimeRefs} />
         <ArenaCameraRig runtimeRefs={runtimeRefs} />
+        <PerfStatsProbe />
       </Canvas>
     </div>
   );

@@ -1,168 +1,205 @@
-import { useRef } from 'react';
+import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { PALETTE } from '@/src/config/gameConfig';
+import { WORLD_MODELS } from '@/src/config/streetConfig';
+import { BlobShadow } from './BlobShadow';
+import {
+  buildMergedColoredGeometry,
+  getSharedVertexLambertMaterial,
+} from './utils/perfGeometry';
 
 interface PlaceholderManProps {
   enableShadows?: boolean;
+  /** Optional mutable movement state so gameplay walking animates smoothly without React re-renders */
+  isMovingRef?: { readonly manMoving: boolean };
+  /** Whether to show the cheerful waving animation (main menu) */
+  waveOnIdle?: boolean;
 }
 
-export function PlaceholderMan({ enableShadows = true }: PlaceholderManProps) {
-  const torsoRef = useRef<THREE.Group>(null);
-  const waveArmRef = useRef<THREE.Group>(null);
-  const headRef = useRef<THREE.Group>(null);
+interface ManParts {
+  leftLeg: THREE.BufferGeometry | null;
+  rightLeg: THREE.BufferGeometry | null;
+  torsoHead: THREE.BufferGeometry | null;
+  leftArm: THREE.BufferGeometry | null;
+  rightArm: THREE.BufferGeometry | null;
+}
 
-  useFrame((state) => {
+let cachedManParts: ManParts | null = null;
+
+function getManParts(): ManParts {
+  if (cachedManParts) {
+    return cachedManParts;
+  }
+
+  const legGeo = (x: number) =>
+    buildMergedColoredGeometry([
+      { geo: new THREE.BoxGeometry(0.14, 0.11, 0.24), color: '#3A291F', position: [x, 0.055, 0.04] },
+      { geo: new THREE.CylinderGeometry(0.078, 0.068, 0.62, 8), color: PALETTE.nightBlue, position: [x, 0.39, 0] },
+    ]);
+
+  const torsoHead = buildMergedColoredGeometry([
+    // Shirt torso
+    { geo: new THREE.BoxGeometry(0.48, 0.56, 0.28), color: PALETTE.tahiniCream, position: [0, 0.27, 0] },
+    // Parsley apron + pocket + strap
+    { geo: new THREE.BoxGeometry(0.38, 0.66, 0.04), color: PALETTE.parsleyGreen, position: [0, 0.14, 0.145] },
+    { geo: new THREE.BoxGeometry(0.2, 0.14, 0.025), color: PALETTE.chickpeaGold, position: [0, 0.08, 0.17] },
+    { geo: new THREE.TorusGeometry(0.11, 0.018, 5, 10), color: PALETTE.parsleyGreen, position: [0, 0.52, 0.02], rotation: [Math.PI / 2, 0, 0] },
+    // Neck & head
+    { geo: new THREE.CylinderGeometry(0.075, 0.085, 0.14, 8), color: '#D9A077', position: [0, 0.58, 0] },
+    { geo: new THREE.SphereGeometry(0.19, 10, 8), color: '#E0A97E', position: [0, 0.72, 0] },
+    // Eyes
+    { geo: new THREE.SphereGeometry(0.024, 5, 5), color: '#1F2A44', position: [-0.068, 0.75, 0.165] },
+    { geo: new THREE.SphereGeometry(0.024, 5, 5), color: '#1F2A44', position: [0.068, 0.75, 0.165] },
+    // Friendly mustache
+    { geo: new THREE.BoxGeometry(0.095, 0.032, 0.03), color: '#2D211A', position: [-0.048, 0.665, 0.172], rotation: [0, 0, 0.25] },
+    { geo: new THREE.BoxGeometry(0.095, 0.032, 0.03), color: '#2D211A', position: [0.048, 0.665, 0.172], rotation: [0, 0, -0.25] },
+    // Hair back
+    { geo: new THREE.SphereGeometry(0.18, 8, 7), color: '#2D211A', position: [0, 0.74, -0.06] },
+    // Delivery cap & visor
+    { geo: new THREE.CylinderGeometry(0.175, 0.195, 0.12, 10), color: PALETTE.paprikaRed, position: [0, 0.84, 0] },
+    { geo: new THREE.BoxGeometry(0.25, 0.032, 0.18), color: PALETTE.paprikaRedDark, position: [0, 0.795, 0.16], rotation: [0.18, 0, 0] },
+  ]);
+
+  const leftArm = buildMergedColoredGeometry([
+    { geo: new THREE.CylinderGeometry(0.062, 0.055, 0.36, 7), color: PALETTE.tahiniCream, position: [0, -0.18, 0] },
+    { geo: new THREE.SphereGeometry(0.06, 6, 5), color: '#E0A97E', position: [0, -0.37, 0] },
+  ]);
+
+  const rightArm = buildMergedColoredGeometry([
+    { geo: new THREE.CylinderGeometry(0.062, 0.055, 0.38, 7), color: PALETTE.tahiniCream, position: [0, -0.19, 0] },
+    { geo: new THREE.SphereGeometry(0.062, 6, 5), color: '#E0A97E', position: [0, -0.39, 0] },
+  ]);
+
+  cachedManParts = {
+    leftLeg: legGeo(-0.12),
+    rightLeg: legGeo(0.12),
+    torsoHead,
+    leftArm,
+    rightArm,
+  };
+  return cachedManParts;
+}
+
+/**
+ * Built-in procedural delivery man character.
+ * Uses merged vertex-colored MeshLambertMaterial limbs (5 draw calls total instead of 23 PBR draws!)
+ * with smooth idle breathing, optional waving (menu), and walk cycle bob/swing (gameplay).
+ */
+export function PlaceholderMan({
+  enableShadows = true,
+  isMovingRef,
+  waveOnIdle = true,
+}: PlaceholderManProps) {
+  const parts = useMemo(() => getManParts(), []);
+  const sharedMat = useMemo(() => getSharedVertexLambertMaterial(), []);
+
+  const rootRef = useRef<THREE.Group>(null);
+  const torsoRef = useRef<THREE.Group>(null);
+  const leftLegRef = useRef<THREE.Mesh>(null);
+  const rightLegRef = useRef<THREE.Mesh>(null);
+  const leftArmRef = useRef<THREE.Mesh>(null);
+  const rightArmRef = useRef<THREE.Mesh>(null);
+  const phaseRef = useRef(0);
+
+  useFrame((state, delta) => {
+    const dt = Math.min(delta, 0.05);
+    const moving = Boolean(isMovingRef?.manMoving);
     const t = state.clock.getElapsedTime();
-    if (torsoRef.current) {
-      torsoRef.current.position.y = 0.72 + Math.sin(t * 2.4) * 0.015;
-    }
-    if (waveArmRef.current) {
-      waveArmRef.current.rotation.z = -2.35 + Math.sin(t * 3.8) * 0.26;
-      waveArmRef.current.rotation.x = Math.sin(t * 1.9) * 0.08;
-    }
-    if (headRef.current) {
-      headRef.current.rotation.z = Math.sin(t * 1.4) * 0.04;
-      headRef.current.rotation.y = Math.sin(t * 0.9) * 0.08;
+
+    if (moving) {
+      const cfg = WORLD_MODELS.man.proceduralMotion;
+      phaseRef.current += dt * cfg.walkBobFreq;
+      const swing = Math.sin(phaseRef.current);
+      if (rootRef.current) {
+        rootRef.current.position.y = Math.abs(swing) * cfg.walkBobHeight;
+      }
+      if (torsoRef.current) {
+        torsoRef.current.position.y = 0.72;
+        torsoRef.current.rotation.z = swing * cfg.walkSwayRoll;
+      }
+      if (leftLegRef.current) leftLegRef.current.rotation.x = swing * 0.45;
+      if (rightLegRef.current) rightLegRef.current.rotation.x = -swing * 0.45;
+      if (leftArmRef.current) leftArmRef.current.rotation.x = -swing * 0.4;
+      if (rightArmRef.current) {
+        rightArmRef.current.rotation.x = swing * 0.4;
+        rightArmRef.current.rotation.z = 0;
+      }
+    } else {
+      const alpha = 1 - Math.exp(-10 * dt);
+      if (rootRef.current) {
+        rootRef.current.position.y *= 1 - alpha;
+      }
+      if (torsoRef.current) {
+        torsoRef.current.position.y = 0.72 + Math.sin(t * 2.4) * 0.015;
+        torsoRef.current.rotation.z *= 1 - alpha;
+      }
+      if (leftLegRef.current) leftLegRef.current.rotation.x *= 1 - alpha;
+      if (rightLegRef.current) rightLegRef.current.rotation.x *= 1 - alpha;
+      if (leftArmRef.current) {
+        const targetX = waveOnIdle ? -0.5 : 0;
+        leftArmRef.current.rotation.x += (targetX - leftArmRef.current.rotation.x) * alpha;
+      }
+      if (rightArmRef.current) {
+        if (waveOnIdle) {
+          rightArmRef.current.rotation.z = -2.35 + Math.sin(t * 3.8) * 0.26;
+          rightArmRef.current.rotation.x = Math.sin(t * 1.9) * 0.08;
+        } else {
+          rightArmRef.current.rotation.z *= 1 - alpha;
+          rightArmRef.current.rotation.x *= 1 - alpha;
+        }
+      }
     }
   });
 
   return (
     <group name="placeholder_man">
-      {/* Grounded contact shadow */}
-      <mesh position={[0, 0.014, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <circleGeometry args={[0.42, 16]} />
-        <meshBasicMaterial
-          color="#1F2A44"
-          transparent
-          opacity={0.28}
-          depthWrite={false}
-        />
-      </mesh>
+      <BlobShadow width={0.95} depth={0.95} y={0.02} />
 
-      {/* Shoes seated flush on y = 0 */}
-      {[-0.12, 0.12].map((x) => (
-        <group key={x} position={[x, 0, 0]}>
-          <mesh position={[0, 0.055, 0.04]} castShadow={enableShadows}>
-            <boxGeometry args={[0.14, 0.11, 0.24]} />
-            <meshStandardMaterial color="#3A291F" roughness={0.78} />
-          </mesh>
-          {/* Legs / trousers */}
-          <mesh position={[0, 0.39, 0]} castShadow={enableShadows}>
-            <cylinderGeometry args={[0.078, 0.068, 0.62, 10]} />
-            <meshStandardMaterial color={PALETTE.nightBlue} roughness={0.82} />
-          </mesh>
-        </group>
-      ))}
+      <group ref={rootRef}>
+        {parts.leftLeg && (
+          <mesh
+            ref={leftLegRef}
+            geometry={parts.leftLeg}
+            material={sharedMat}
+            castShadow={enableShadows}
+          />
+        )}
+        {parts.rightLeg && (
+          <mesh
+            ref={rightLegRef}
+            geometry={parts.rightLeg}
+            material={sharedMat}
+            castShadow={enableShadows}
+          />
+        )}
 
-      {/* Breathing upper body */}
-      <group ref={torsoRef} position={[0, 0.72, 0]}>
-        {/* Cream shirt torso */}
-        <mesh position={[0, 0.27, 0]} castShadow={enableShadows}>
-          <boxGeometry args={[0.48, 0.56, 0.28]} />
-          <meshStandardMaterial color={PALETTE.tahiniCream} roughness={0.8} />
-        </mesh>
-
-        {/* Parsley green apron */}
-        <mesh position={[0, 0.14, 0.145]} castShadow={enableShadows}>
-          <boxGeometry args={[0.38, 0.66, 0.04]} />
-          <meshStandardMaterial color={PALETTE.parsleyGreen} roughness={0.78} />
-        </mesh>
-        {/* Apron pocket accent */}
-        <mesh position={[0, 0.08, 0.17]}>
-          <boxGeometry args={[0.2, 0.14, 0.025]} />
-          <meshStandardMaterial color={PALETTE.chickpeaGold} roughness={0.72} />
-        </mesh>
-        {/* Apron neck strap */}
-        <mesh position={[0, 0.52, 0.02]} rotation={[Math.PI / 2, 0, 0]}>
-          <torusGeometry args={[0.11, 0.018, 6, 14]} />
-          <meshStandardMaterial color={PALETTE.parsleyGreen} roughness={0.78} />
-        </mesh>
-
-        {/* Head & cap */}
-        <group ref={headRef} position={[0, 0.72, 0]}>
-          {/* Neck */}
-          <mesh position={[0, -0.14, 0]}>
-            <cylinderGeometry args={[0.075, 0.085, 0.14, 10]} />
-            <meshStandardMaterial color="#D9A077" roughness={0.72} />
-          </mesh>
-          {/* Head sphere */}
-          <mesh castShadow={enableShadows}>
-            <sphereGeometry args={[0.19, 14, 12]} />
-            <meshStandardMaterial color="#E0A97E" roughness={0.7} />
-          </mesh>
-          {/* Cheerful dark eyes */}
-          <mesh position={[-0.068, 0.03, 0.165]}>
-            <sphereGeometry args={[0.024, 8, 8]} />
-            <meshStandardMaterial color="#1F2A44" roughness={0.25} />
-          </mesh>
-          <mesh position={[0.068, 0.03, 0.165]}>
-            <sphereGeometry args={[0.024, 8, 8]} />
-            <meshStandardMaterial color="#1F2A44" roughness={0.25} />
-          </mesh>
-          {/* Classic friendly mustache */}
-          <mesh position={[-0.048, -0.055, 0.172]} rotation={[0, 0, 0.25]}>
-            <boxGeometry args={[0.095, 0.032, 0.03]} />
-            <meshStandardMaterial color="#2D211A" roughness={0.85} />
-          </mesh>
-          <mesh position={[0.048, -0.055, 0.172]} rotation={[0, 0, -0.25]}>
-            <boxGeometry args={[0.095, 0.032, 0.03]} />
-            <meshStandardMaterial color="#2D211A" roughness={0.85} />
-          </mesh>
-          {/* Hair back */}
-          <mesh position={[0, 0.02, -0.06]}>
-            <sphereGeometry args={[0.18, 12, 10]} />
-            <meshStandardMaterial color="#2D211A" roughness={0.88} />
-          </mesh>
-          {/* Paprika red delivery cap */}
-          <mesh position={[0, 0.12, 0]} castShadow={enableShadows}>
-            <cylinderGeometry args={[0.175, 0.195, 0.12, 14]} />
-            <meshStandardMaterial color={PALETTE.paprikaRed} roughness={0.62} />
-          </mesh>
-          {/* Cap visor */}
-          <mesh position={[0, 0.075, 0.16]} rotation={[0.18, 0, 0]} castShadow={enableShadows}>
-            <boxGeometry args={[0.25, 0.032, 0.18]} />
-            <meshStandardMaterial color={PALETTE.paprikaRedDark} roughness={0.65} />
-          </mesh>
-        </group>
-
-        {/* Left arm holding a warm plate of hummus */}
-        <group position={[0.29, 0.44, 0.05]} rotation={[-0.9, 0, 0.15]}>
-          <mesh position={[0, -0.18, 0]} castShadow={enableShadows}>
-            <cylinderGeometry args={[0.062, 0.055, 0.36, 10]} />
-            <meshStandardMaterial color={PALETTE.tahiniCream} roughness={0.8} />
-          </mesh>
-          <mesh position={[0, -0.37, 0]}>
-            <sphereGeometry args={[0.06, 8, 8]} />
-            <meshStandardMaterial color="#E0A97E" roughness={0.7} />
-          </mesh>
-          {/* Small hummus tray held steady */}
-          <group position={[0.02, -0.42, 0.06]} rotation={[0.9, 0, 0]}>
-            <mesh castShadow={enableShadows}>
-              <cylinderGeometry args={[0.15, 0.11, 0.055, 14]} />
-              <meshStandardMaterial color={PALETTE.terracotta} roughness={0.65} />
-            </mesh>
-            <mesh position={[0, 0.035, 0]}>
-              <cylinderGeometry args={[0.125, 0.125, 0.025, 14]} />
-              <meshStandardMaterial color="#F2D492" roughness={0.78} />
-            </mesh>
-            <mesh position={[0, 0.055, 0]}>
-              <sphereGeometry args={[0.022, 6, 6]} />
-              <meshStandardMaterial color={PALETTE.parsleyGreen} roughness={0.75} />
-            </mesh>
-          </group>
-        </group>
-
-        {/* Right arm waving cheerfully */}
-        <group ref={waveArmRef} position={[-0.31, 0.46, 0]}>
-          <mesh position={[0, -0.19, 0]} castShadow={enableShadows}>
-            <cylinderGeometry args={[0.062, 0.055, 0.38, 10]} />
-            <meshStandardMaterial color={PALETTE.tahiniCream} roughness={0.8} />
-          </mesh>
-          <mesh position={[0, -0.39, 0]}>
-            <sphereGeometry args={[0.062, 8, 8]} />
-            <meshStandardMaterial color="#E0A97E" roughness={0.7} />
-          </mesh>
+        <group ref={torsoRef} position={[0, 0.72, 0]}>
+          {parts.torsoHead && (
+            <mesh
+              geometry={parts.torsoHead}
+              material={sharedMat}
+              castShadow={enableShadows}
+            />
+          )}
+          {parts.leftArm && (
+            <mesh
+              ref={leftArmRef}
+              geometry={parts.leftArm}
+              material={sharedMat}
+              position={[0.29, 0.44, 0.03]}
+              castShadow={enableShadows}
+            />
+          )}
+          {parts.rightArm && (
+            <mesh
+              ref={rightArmRef}
+              geometry={parts.rightArm}
+              material={sharedMat}
+              position={[-0.31, 0.46, 0]}
+              castShadow={enableShadows}
+            />
+          )}
         </group>
       </group>
     </group>
