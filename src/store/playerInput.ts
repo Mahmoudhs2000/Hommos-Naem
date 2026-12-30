@@ -7,7 +7,8 @@ export type HoldInputKey =
   | 'touchThrottle'
   | 'touchBrake'
   | 'touchSteerLeft'
-  | 'touchSteerRight';
+  | 'touchSteerRight'
+  | 'touchTurbo';
 
 export interface PlayerInputState {
   /** Touch virtual joystick (-1..1). X right positive, Y up positive. */
@@ -21,6 +22,8 @@ export interface PlayerInputState {
   /** Touch steering (0..1) */
   touchSteerLeft: number;
   touchSteerRight: number;
+  /** Touch turbo boost (0..1) */
+  touchTurbo: number;
 
   /** Active pointerId held by each button (for isolation & debug overlay) */
   buttonPointers: Record<HoldInputKey, number | null>;
@@ -30,6 +33,11 @@ export interface PlayerInputState {
   keyDown: boolean;
   keyLeft: boolean;
   keyRight: boolean;
+  keyTurbo: boolean;
+
+  /** Non-reactive turbo state written by VanController and read by HUD ring + Camera + Debug */
+  turboCharge: number; // 0..1
+  turboActive: boolean;
 
   /** Last pointer/input event summary for debug overlay */
   lastEvent: string;
@@ -43,16 +51,21 @@ export const playerInput: PlayerInputState = {
   touchBrake: 0,
   touchSteerLeft: 0,
   touchSteerRight: 0,
+  touchTurbo: 0,
   buttonPointers: {
     touchThrottle: null,
     touchBrake: null,
     touchSteerLeft: null,
     touchSteerRight: null,
+    touchTurbo: null,
   },
   keyUp: false,
   keyDown: false,
   keyLeft: false,
   keyRight: false,
+  keyTurbo: false,
+  turboCharge: 1,
+  turboActive: false,
   lastEvent: 'idle',
 };
 
@@ -87,14 +100,18 @@ export function resetPlayerInput(reason = 'reset'): void {
   playerInput.touchBrake = 0;
   playerInput.touchSteerLeft = 0;
   playerInput.touchSteerRight = 0;
+  playerInput.touchTurbo = 0;
   playerInput.buttonPointers.touchThrottle = null;
   playerInput.buttonPointers.touchBrake = null;
   playerInput.buttonPointers.touchSteerLeft = null;
   playerInput.buttonPointers.touchSteerRight = null;
+  playerInput.buttonPointers.touchTurbo = null;
   playerInput.keyUp = false;
   playerInput.keyDown = false;
   playerInput.keyLeft = false;
   playerInput.keyRight = false;
+  playerInput.keyTurbo = false;
+  playerInput.turboActive = false;
   playerInput.lastEvent = `reset:${reason}`;
 
   resetListeners.forEach((listener) => listener());
@@ -119,12 +136,14 @@ export function getDrivingInput(): {
   throttle: number;
   brake: number;
   steer: number;
+  turbo: boolean;
 } {
   const throttle = Math.min(1, Math.max(playerInput.touchThrottle, playerInput.keyUp ? 1 : 0));
   const brake = Math.min(1, Math.max(playerInput.touchBrake, playerInput.keyDown ? 1 : 0));
   const left = Math.max(playerInput.touchSteerLeft, playerInput.keyLeft ? 1 : 0);
   const right = Math.max(playerInput.touchSteerRight, playerInput.keyRight ? 1 : 0);
+  const turbo = playerInput.touchTurbo > 0.5 || playerInput.keyTurbo;
   // -1 = steer left, +1 = steer right
   const steer = right - left;
-  return { throttle, brake, steer };
+  return { throttle, brake, steer, turbo };
 }

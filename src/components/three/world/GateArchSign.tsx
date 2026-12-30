@@ -64,14 +64,18 @@ export function GateArchSign({
         </RigidBody>
       ))}
 
-      {/* Overhead steel/wood crossbeam spanning both posts */}
-      <mesh position={[0, bannerY, 0]} castShadow={enableShadows}>
-        <boxGeometry args={[postOffsetX * 2 + 0.6, 0.46, 0.46]} />
+      {/* Top & bottom framing crossbeams positioned cleanly ABOVE and BELOW the banner text */}
+      <mesh position={[0, bannerY + bannerHeight / 2 + 0.34, 0]} castShadow={enableShadows}>
+        <boxGeometry args={[postOffsetX * 2 + 0.6, 0.36, 0.44]} />
         <meshStandardMaterial color={isFarm ? '#432B19' : PALETTE.nightBlue} roughness={0.62} />
       </mesh>
-      <mesh position={[0, bannerY + 1.15, 0]}>
-        <boxGeometry args={[postOffsetX * 2 + 0.6, 0.24, 0.32]} />
+      <mesh position={[0, bannerY + bannerHeight / 2 + 0.6, 0]}>
+        <boxGeometry args={[postOffsetX * 2 + 0.6, 0.2, 0.32]} />
         <meshStandardMaterial color={trimColor} roughness={0.72} />
+      </mesh>
+      <mesh position={[0, bannerY - bannerHeight / 2 - 0.32, 0]}>
+        <boxGeometry args={[postOffsetX * 2 + 0.6, 0.28, 0.4]} />
+        <meshStandardMaterial color={isFarm ? '#432B19' : PALETTE.nightBlue} roughness={0.62} />
       </mesh>
 
       {/* Double-sided Arabic banner: front (+Z) and back (-Z rotated 180°) */}

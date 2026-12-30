@@ -103,6 +103,10 @@ export function ArenaHud() {
         case 'ArrowRight':
           playerInput.keyRight = true;
           break;
+        case 'ShiftLeft':
+        case 'ShiftRight':
+          playerInput.keyTurbo = true;
+          break;
         case 'KeyE':
           useGameStore.getState().triggerVehicleToggle();
           break;
@@ -137,6 +141,10 @@ export function ArenaHud() {
         case 'KeyD':
         case 'ArrowRight':
           playerInput.keyRight = false;
+          break;
+        case 'ShiftLeft':
+        case 'ShiftRight':
+          playerInput.keyTurbo = false;
           break;
         default:
           break;

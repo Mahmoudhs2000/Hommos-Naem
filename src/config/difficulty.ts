@@ -32,6 +32,17 @@ export interface DifficultyConfig {
     exitWallMargin: number;
     exitClearanceRadius: number;
     mass: number;
+    turbo: {
+      maxForwardSpeed: number;
+      accelerationMultiplier: number;
+      steerMultiplier: number;
+      durationSec: number;
+      rechargeSec: number;
+      releaseGraceSec: number;
+      fovBoost: number;
+      fovDamping: number;
+      minForwardSpeed: number;
+    };
   };
 }
 
@@ -72,6 +83,17 @@ export const DIFFICULTY_PRESETS: Record<DifficultyId, DifficultyConfig> = {
       exitWallMargin: 1.6,
       exitClearanceRadius: 0.65,
       mass: 24,
+      turbo: {
+        maxForwardSpeed: 28.0,
+        accelerationMultiplier: 1.75,
+        steerMultiplier: 0.72,
+        durationSec: 3.0,
+        rechargeSec: 5.0,
+        releaseGraceSec: 0.6,
+        fovBoost: 8.5,
+        fovDamping: 6.0,
+        minForwardSpeed: 0.25,
+      },
     },
   },
 };

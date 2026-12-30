@@ -1,8 +1,8 @@
-import React from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import React, { useEffect, useRef } from 'react';
+import { ChevronLeft, ChevronRight, Flame } from 'lucide-react';
 import { STREET_TEXT } from '@/src/config/streetConfig';
 import { useHoldControl } from '@/src/hooks/useHoldControl';
-import type { HoldInputKey } from '@/src/store/playerInput';
+import { playerInput, type HoldInputKey } from '@/src/store/playerInput';
 
 interface HoldButtonProps {
   inputKey: HoldInputKey;
@@ -11,6 +11,9 @@ interface HoldButtonProps {
   faceClassName: string;
   children: React.ReactNode;
 }
+
+const TURBO_RING_RADIUS = 33;
+const TURBO_RING_CIRCUMFERENCE = 2 * Math.PI * TURBO_RING_RADIUS;
 
 /**
  * Stationary hit-area button backed by `useHoldControl`.
@@ -50,10 +53,94 @@ const HoldButton = React.memo(function HoldButton({
 });
 
 /**
+ * Turbo boost hold button with zero-re-render SVG recharge progress ring.
+ * Uses the exact same shared `useHoldControl` hook as gas, brake, and steering.
+ */
+const TurboButton = React.memo(function TurboButton() {
+  const bindings = useHoldControl({ inputKey: 'touchTurbo', hapticStyle: 'medium' });
+  const ringRef = useRef<SVGCircleElement>(null);
+  const faceRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let rafId = 0;
+    const tick = () => {
+      const charge = playerInput.turboCharge;
+      const active = playerInput.turboActive;
+      if (ringRef.current) {
+        const offset = TURBO_RING_CIRCUMFERENCE * (1 - Math.max(0, Math.min(1, charge)));
+        ringRef.current.style.strokeDashoffset = String(offset);
+        ringRef.current.style.stroke = active ? '#FFF1D0' : charge >= 0.99 ? '#FFE199' : '#E9B44C';
+      }
+      if (faceRef.current) {
+        faceRef.current.dataset.boosting = active ? 'true' : 'false';
+        faceRef.current.dataset.empty = charge < 0.05 ? 'true' : 'false';
+      }
+      rafId = window.requestAnimationFrame(tick);
+    };
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, []);
+
+  return (
+    <button
+      ref={bindings.ref}
+      type="button"
+      data-pressed="false"
+      aria-label="تيربو"
+      onPointerDown={bindings.onPointerDown}
+      onPointerUp={bindings.onPointerUp}
+      onPointerCancel={bindings.onPointerCancel}
+      onLostPointerCapture={bindings.onLostPointerCapture}
+      onContextMenu={bindings.onContextMenu}
+      draggable={false}
+      className="group touch-control-surface relative flex h-[74px] w-[74px] cursor-pointer items-center justify-center border-0 bg-transparent p-0 focus:outline-none"
+    >
+      {/* Recharge / duration circular progress ring */}
+      <svg
+        viewBox="0 0 74 74"
+        className="pointer-events-none absolute inset-0 h-full w-full -rotate-90"
+        aria-hidden="true"
+      >
+        <circle
+          cx="37"
+          cy="37"
+          r={TURBO_RING_RADIUS}
+          fill="none"
+          stroke="rgba(31, 42, 68, 0.58)"
+          strokeWidth="6"
+        />
+        <circle
+          ref={ringRef}
+          cx="37"
+          cy="37"
+          r={TURBO_RING_RADIUS}
+          fill="none"
+          stroke="#FFE199"
+          strokeWidth="5.5"
+          strokeLinecap="round"
+          strokeDasharray={TURBO_RING_CIRCUMFERENCE}
+          strokeDashoffset="0"
+        />
+      </svg>
+
+      {/* Stationary-hit-area inner visual face */}
+      <div
+        ref={faceRef}
+        data-boosting="false"
+        data-empty="false"
+        className="pointer-events-none flex h-[60px] w-[60px] flex-col items-center justify-center rounded-full border-[3.5px] border-[#1F2A44] bg-[#E86F1E] text-[#FFF1D0] shadow-[0_4px_0_#9A3D09] transition-transform duration-75 group-data-[pressed=true]:translate-y-[3px] group-data-[pressed=true]:bg-[#FF9D2E] data-[boosting=true]:bg-[#FF9D2E] data-[empty=true]:opacity-70"
+      >
+        <Flame className="pointer-events-none h-7 w-7 fill-[#FFE199]/65" strokeWidth={2.7} />
+      </div>
+    </button>
+  );
+});
+
+/**
  * Driving HUD controls strictly laid out with `dir="ltr"` so
  * left/right pedals and steering arrows are never mirrored in Arabic RTL.
  * - Bottom left: brake ("فرامل") + gas ("بنزين")
- * - Bottom right: left arrow + right arrow
+ * - Bottom right: Turbo button above Left / Right steering arrows
  */
 export const DrivingControls = React.memo(function DrivingControls() {
   return (
@@ -95,25 +182,29 @@ export const DrivingControls = React.memo(function DrivingControls() {
         </HoldButton>
       </div>
 
-      {/* Bottom right: Steering arrows (Left / Right) */}
-      <div className="pointer-events-auto touch-control-surface flex items-end gap-3.5">
-        <HoldButton
-          inputKey="touchSteerLeft"
-          ariaLabel="لف يسار"
-          hitAreaClassName="h-[78px] w-[78px]"
-          faceClassName="bg-[#FFF1D0] text-[#1F2A44] chunky-btn-shadow-cream group-data-[pressed=true]:translate-y-[4px] group-data-[pressed=true]:bg-[#E9B44C] group-data-[pressed=true]:shadow-[0_1px_0_#C8B07E,0_3px_6px_rgba(19,27,46,0.25)]"
-        >
-          <ChevronLeft className="pointer-events-none h-11 w-11" strokeWidth={3.2} />
-        </HoldButton>
+      {/* Bottom right: Turbo button above Steering arrows (Left / Right) */}
+      <div className="pointer-events-auto touch-control-surface flex flex-col items-end gap-3">
+        <TurboButton />
 
-        <HoldButton
-          inputKey="touchSteerRight"
-          ariaLabel="لف يمين"
-          hitAreaClassName="h-[78px] w-[78px]"
-          faceClassName="bg-[#FFF1D0] text-[#1F2A44] chunky-btn-shadow-cream group-data-[pressed=true]:translate-y-[4px] group-data-[pressed=true]:bg-[#E9B44C] group-data-[pressed=true]:shadow-[0_1px_0_#C8B07E,0_3px_6px_rgba(19,27,46,0.25)]"
-        >
-          <ChevronRight className="pointer-events-none h-11 w-11" strokeWidth={3.2} />
-        </HoldButton>
+        <div className="flex items-end gap-3.5">
+          <HoldButton
+            inputKey="touchSteerLeft"
+            ariaLabel="لف يسار"
+            hitAreaClassName="h-[78px] w-[78px]"
+            faceClassName="bg-[#FFF1D0] text-[#1F2A44] chunky-btn-shadow-cream group-data-[pressed=true]:translate-y-[4px] group-data-[pressed=true]:bg-[#E9B44C] group-data-[pressed=true]:shadow-[0_1px_0_#C8B07E,0_3px_6px_rgba(19,27,46,0.25)]"
+          >
+            <ChevronLeft className="pointer-events-none h-11 w-11" strokeWidth={3.2} />
+          </HoldButton>
+
+          <HoldButton
+            inputKey="touchSteerRight"
+            ariaLabel="لف يمين"
+            hitAreaClassName="h-[78px] w-[78px]"
+            faceClassName="bg-[#FFF1D0] text-[#1F2A44] chunky-btn-shadow-cream group-data-[pressed=true]:translate-y-[4px] group-data-[pressed=true]:bg-[#E9B44C] group-data-[pressed=true]:shadow-[0_1px_0_#C8B07E,0_3px_6px_rgba(19,27,46,0.25)]"
+          >
+            <ChevronRight className="pointer-events-none h-11 w-11" strokeWidth={3.2} />
+          </HoldButton>
+        </div>
       </div>
     </div>
   );

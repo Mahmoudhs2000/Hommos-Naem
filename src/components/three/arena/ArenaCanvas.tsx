@@ -3,7 +3,7 @@ import { Canvas, useFrame } from '@react-three/fiber';
 import { Physics } from '@react-three/rapier';
 import * as THREE from 'three';
 import { STREET_WORLD, WORLD_CAMERA } from '@/src/config/streetConfig';
-import { ARABIC_TEXT, PALETTE, RENDER_CONFIG } from '@/src/config/gameConfig';
+import { ARABIC_TEXT, DEBUG_CONFIG, PALETTE, RENDER_CONFIG } from '@/src/config/gameConfig';
 import { TOWN_LAYOUT } from '@/src/config/townLayout';
 import { useGameStore } from '@/src/store/gameStore';
 import { detectSoftwareGl } from '@/src/components/three/utils/isSoftwareGl';
@@ -161,6 +161,7 @@ export function ArenaCanvas() {
 
         <Suspense fallback={null}>
           <Physics
+            debug={DEBUG_CONFIG.showColliders}
             gravity={[0, STREET_WORLD.gravity, 0]}
             paused={worldPaused || isAppHidden}
             timeStep={1 / 60}

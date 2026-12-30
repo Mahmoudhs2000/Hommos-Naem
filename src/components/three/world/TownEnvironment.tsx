@@ -531,9 +531,9 @@ export function TownEnvironment({ enableShadows }: TownEnvironmentProps) {
         </mesh>
       </RigidBody>
 
-      {/* Main urban road + rural southern continuation (always visible) */}
+      {/* Main urban road + rural southern continuation (ends cleanly at northEndZ = -215) */}
       <mesh position={[0, 0.0, urbanCenterZ]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow={enableShadows}>
-        <planeGeometry args={[m.width, urbanLen + 6]} />
+        <planeGeometry args={[m.width, urbanLen]} />
         <meshStandardMaterial color={PALETTE.asphalt} roughness={0.91} />
       </mesh>
       <mesh position={[0, 0.002, ruralCenterZ]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow={enableShadows}>

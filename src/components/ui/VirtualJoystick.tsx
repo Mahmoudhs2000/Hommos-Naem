@@ -86,13 +86,14 @@ export const VirtualJoystick = React.memo(function VirtualJoystick() {
     if (activePointerId.current !== null || playerInput.joystickPointerId !== null) {
       return;
     }
-    const { touchThrottle, touchBrake, touchSteerLeft, touchSteerRight } =
+    const { touchThrottle, touchBrake, touchSteerLeft, touchSteerRight, touchTurbo } =
       playerInput.buttonPointers;
     if (
       event.pointerId === touchThrottle ||
       event.pointerId === touchBrake ||
       event.pointerId === touchSteerLeft ||
-      event.pointerId === touchSteerRight
+      event.pointerId === touchSteerRight ||
+      event.pointerId === touchTurbo
     ) {
       return;
     }

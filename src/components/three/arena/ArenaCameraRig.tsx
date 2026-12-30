@@ -1,9 +1,11 @@
 import { useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
+import { getDifficultyConfig } from '@/src/config/difficulty';
 import { WORLD_CAMERA } from '@/src/config/streetConfig';
 import { getGroundHeight } from '@/src/config/townLayout';
 import { useGameStore } from '@/src/store/gameStore';
+import { playerInput } from '@/src/store/playerInput';
 import { type ArenaRuntimeRefs } from './arenaTypes';
 
 interface ArenaCameraRigProps {
@@ -88,6 +90,19 @@ export function ArenaCameraRig({ runtimeRefs }: ArenaCameraRigProps) {
 
       _currentTarget.lerp(_desiredTarget, targetAlpha);
       camera.lookAt(_currentTarget);
+    }
+
+    // Subtle FOV kick while turbo boost is active
+    if (camera instanceof THREE.PerspectiveCamera) {
+      const turboCfg = getDifficultyConfig().driving.turbo;
+      const targetFov =
+        WORLD_CAMERA.fov + (isDriving && playerInput.turboActive ? turboCfg.fovBoost : 0);
+      const fovDelta = targetFov - camera.fov;
+      if (Math.abs(fovDelta) > 0.02) {
+        const fovAlpha = 1 - Math.exp(-turboCfg.fovDamping * dt);
+        camera.fov += fovDelta * fovAlpha;
+        camera.updateProjectionMatrix();
+      }
     }
 
     // Publish camera horizontal basis vectors for camera-relative on-foot joystick control

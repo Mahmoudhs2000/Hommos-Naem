@@ -13,7 +13,7 @@ import {
   TOWN_LAYOUT,
 } from '@/src/config/townLayout';
 import { useGameStore } from '@/src/store/gameStore';
-import { getDrivingInput } from '@/src/store/playerInput';
+import { getDrivingInput, playerInput } from '@/src/store/playerInput';
 import { ModelErrorBoundary } from '@/src/components/three/ModelErrorBoundary';
 import { PlaceholderVan } from '@/src/components/three/PlaceholderVan';
 import { ArenaVanModel } from './ArenaModel';
@@ -70,6 +70,8 @@ export function VanController({ enableShadows, runtimeRefs }: VanControllerProps
   const stuckTimerRef = useRef(0);
   const lastStuckRef = useRef(false);
   const lastGravityScaleRef = useRef(1);
+  const turboChargeRef = useRef(1); // 0..1
+  const turboGraceTimerRef = useRef(0);
 
   const playerMode = useGameStore((s) => s.playerMode);
   const worldPaused = useGameStore((s) => s.worldPaused);
@@ -117,6 +119,8 @@ export function VanController({ enableShadows, runtimeRefs }: VanControllerProps
       speedRef.current = 0;
       stuckTimerRef.current = 0;
       lastStuckRef.current = false;
+      turboGraceTimerRef.current = 0;
+      playerInput.turboActive = false;
       setVanStuck(false);
       setPlayerMode('onFoot');
     }
@@ -139,6 +143,8 @@ export function VanController({ enableShadows, runtimeRefs }: VanControllerProps
     yawRef.current = target.yaw;
     stuckTimerRef.current = 0;
     lastStuckRef.current = false;
+    turboGraceTimerRef.current = 0;
+    playerInput.turboActive = false;
 
     _euler.set(0, target.yaw, 0);
     _quat.setFromEuler(_euler);
@@ -165,23 +171,62 @@ export function VanController({ enableShadows, runtimeRefs }: VanControllerProps
 
     const dt = Math.min(delta, 0.05);
     const drivingCfg = getDifficultyConfig().driving;
+    const turboCfg = drivingCfg.turbo;
     const isDriving = playerMode === 'driving';
     let speed = speedRef.current;
     let bodyPitch = 0;
     let bodyRoll = 0;
     let hasInput = false;
+    let isBoosting = false;
 
     if (isDriving) {
-      const { throttle, brake, steer } = getDrivingInput();
-      hasInput = throttle > 0.05 || brake > 0.05;
+      const { throttle, brake, steer, turbo } = getDrivingInput();
+      const canTurboForward = speed > turboCfg.minForwardSpeed && brake < 0.1;
 
-      if (throttle > 0.01) {
-        if (speed < 0) {
-          speed = Math.min(0, speed + drivingCfg.brakeDeceleration * throttle * dt);
-        } else {
-          speed += drivingCfg.acceleration * throttle * dt;
+      if (turbo && canTurboForward && turboChargeRef.current > 0) {
+        turboGraceTimerRef.current = turboCfg.releaseGraceSec;
+      } else if (turboGraceTimerRef.current > 0) {
+        turboGraceTimerRef.current = Math.max(0, turboGraceTimerRef.current - dt);
+      }
+
+      isBoosting =
+        canTurboForward &&
+        turboChargeRef.current > 0 &&
+        (turbo || turboGraceTimerRef.current > 0);
+
+      if (isBoosting) {
+        turboChargeRef.current = Math.max(
+          0,
+          turboChargeRef.current - dt / turboCfg.durationSec,
+        );
+        if (turboChargeRef.current <= 0) {
+          turboGraceTimerRef.current = 0;
+          isBoosting = false;
         }
-        bodyPitch = -drivingCfg.visualBodyPitch * throttle;
+      } else {
+        turboChargeRef.current = Math.min(
+          1,
+          turboChargeRef.current + dt / turboCfg.rechargeSec,
+        );
+      }
+
+      hasInput = throttle > 0.05 || brake > 0.05 || isBoosting;
+
+      const activeMaxForward = isBoosting
+        ? turboCfg.maxForwardSpeed
+        : drivingCfg.maxForwardSpeed;
+
+      if (throttle > 0.01 || isBoosting) {
+        const effThrottle = isBoosting ? Math.max(1, throttle) : throttle;
+        const accel = isBoosting
+          ? drivingCfg.acceleration * turboCfg.accelerationMultiplier
+          : drivingCfg.acceleration;
+        if (speed < 0) {
+          speed = Math.min(0, speed + drivingCfg.brakeDeceleration * effThrottle * dt);
+        } else {
+          speed += accel * effThrottle * dt;
+        }
+        bodyPitch = -drivingCfg.visualBodyPitch * (isBoosting ? 1.45 : effThrottle);
       } else if (brake > 0.01) {
         if (speed > 0.15) {
           speed = Math.max(0, speed - drivingCfg.brakeDeceleration * brake * dt);
@@ -199,10 +244,18 @@ export function VanController({ enableShadows, runtimeRefs }: VanControllerProps
         }
       }
 
-      speed = Math.max(
-        -drivingCfg.maxReverseSpeed,
-        Math.min(drivingCfg.maxForwardSpeed, speed),
-      );
+      // When turbo finishes, ease smoothly down instead of slamming to normal max speed
+      if (speed > activeMaxForward) {
+        if (isBoosting) {
+          speed = activeMaxForward;
+        } else {
+          speed = Math.max(
+            drivingCfg.maxForwardSpeed,
+            speed - drivingCfg.rollingFriction * 1.15 * dt,
+          );
+        }
+      }
+      speed = Math.max(-drivingCfg.maxReverseSpeed, speed);
 
       const absSpeed = Math.abs(speed);
       if (absSpeed >= drivingCfg.minSpeedForSteer && Math.abs(steer) > 0.01) {
@@ -211,11 +264,21 @@ export function VanController({ enableShadows, runtimeRefs }: VanControllerProps
           (absSpeed - drivingCfg.minSpeedForSteer) /
             Math.max(0.1, drivingCfg.fullSteerSpeed - drivingCfg.minSpeedForSteer),
         );
+        const turboBlend =
+          isBoosting || absSpeed > drivingCfg.maxForwardSpeed
+            ? turboCfg.steerMultiplier
+            : 1;
         const reverseFlip = speed >= 0 ? 1 : -1;
-        yawRef.current -= steer * drivingCfg.maxTurnRate * speedRatio * reverseFlip * dt;
-        bodyRoll = steer * drivingCfg.visualBodyRoll * speedRatio;
+        yawRef.current -=
+          steer * drivingCfg.maxTurnRate * speedRatio * turboBlend * reverseFlip * dt;
+        bodyRoll = steer * drivingCfg.visualBodyRoll * speedRatio * (isBoosting ? 1.2 : 1);
       }
     } else {
+      turboGraceTimerRef.current = 0;
+      turboChargeRef.current = Math.min(
+        1,
+        turboChargeRef.current + dt / turboCfg.rechargeSec,
+      );
       const frictionStep = drivingCfg.brakeDeceleration * 0.65 * dt;
       if (Math.abs(speed) <= frictionStep) {
         speed = 0;
@@ -223,6 +286,9 @@ export function VanController({ enableShadows, runtimeRefs }: VanControllerProps
         speed -= Math.sign(speed) * frictionStep;
       }
     }
+
+    playerInput.turboCharge = turboChargeRef.current;
+    playerInput.turboActive = isBoosting;
 
     const pos = rb.translation();
     const groundY = getGroundHeight(pos.x, pos.z);

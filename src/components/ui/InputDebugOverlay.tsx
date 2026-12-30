@@ -19,6 +19,8 @@ export function InputDebugOverlay() {
   const ptrBrakeRef = useRef<HTMLSpanElement>(null);
   const ptrLeftRef = useRef<HTMLSpanElement>(null);
   const ptrRightRef = useRef<HTMLSpanElement>(null);
+  const turboRef = useRef<HTMLSpanElement>(null);
+  const ptrTurboRef = useRef<HTMLSpanElement>(null);
   const lastEventRef = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
@@ -51,6 +53,7 @@ export function InputDebugOverlay() {
         if (playerInput.keyDown) active.push('D');
         if (playerInput.keyLeft) active.push('L');
         if (playerInput.keyRight) active.push('R');
+        if (playerInput.keyTurbo) active.push('TURBO');
         keysRef.current.textContent = active.length > 0 ? active.join('+') : 'none';
       }
       if (ptrJoyRef.current) {
@@ -67,6 +70,13 @@ export function InputDebugOverlay() {
       }
       if (ptrRightRef.current) {
         ptrRightRef.current.textContent = fmtPtr(playerInput.buttonPointers.touchSteerRight);
+      }
+      if (turboRef.current) {
+        const pct = Math.round(playerInput.turboCharge * 100);
+        turboRef.current.textContent = `${playerInput.turboActive ? 'ON' : 'off'} ${pct}%`;
+      }
+      if (ptrTurboRef.current) {
+        ptrTurboRef.current.textContent = fmtPtr(playerInput.buttonPointers.touchTurbo);
       }
       if (lastEventRef.current) {
         lastEventRef.current.textContent = playerInput.lastEvent;
@@ -101,6 +111,9 @@ export function InputDebugOverlay() {
         </span>
         <span>
           right: <span ref={steerRRef}>0</span> (<span ref={ptrRightRef}>-</span>)
+        </span>
+        <span className="col-span-2">
+          turbo: <span ref={turboRef}>off 100%</span> (<span ref={ptrTurboRef}>-</span>)
         </span>
         <span className="col-span-2">
           joy: <span ref={joyRef}>0.00, 0.00</span> (<span ref={ptrJoyRef}>-</span>)

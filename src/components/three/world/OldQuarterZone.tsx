@@ -185,7 +185,8 @@ export function OldQuarterZone({ enableShadows, registerZoneGroup }: OldQuarterZ
 
   const streetLen = Math.abs(oq.plazaZ - oq.rampEndZ);
   const streetCenterZ = (oq.rampEndZ + oq.plazaZ) / 2;
-  const rampLen = oq.rampStartZ - oq.rampEndZ;
+  const plateauDepth = 132;
+  const plateauCenterZ = oq.rampEndZ - plateauDepth / 2; // +Z face sits EXACTLY at rampEndZ (-315)
 
   return (
     <group name="old_quarter_dweir_sheikh_saad">
@@ -194,61 +195,69 @@ export function OldQuarterZone({ enableShadows, registerZoneGroup }: OldQuarterZ
         const halfT = slabThickness / 2;
         const posY = seg.centerY - halfT * Math.cos(seg.angleX);
         const posZ = seg.centerZ - halfT * Math.sin(seg.angleX);
+        // Vertical earth skirt sits strictly BELOW the slab bottom face (never pokes through road)
+        const skirtTop = Math.max(0.0, seg.centerY - slabThickness - 0.12);
+        const skirtHeight = skirtTop + 0.4;
         return (
-          <RigidBody
-            key={`ramp-${seg.index}`}
-            type="fixed"
-            position={[0, posY, posZ]}
-            rotation={[seg.angleX, 0, 0]}
-            colliders={false}
-            friction={0.95}
-          >
-            <CuboidCollider args={[oq.rampHalfWidth, halfT, seg.length / 2]} />
-            {/* Sloped cobblestone/asphalt road surface */}
-            <mesh receiveShadow={enableShadows}>
-              <boxGeometry args={[oq.rampHalfWidth * 2, slabThickness, seg.length]} />
-              <meshStandardMaterial color="#4A4947" roughness={0.92} />
-            </mesh>
-            {/* Side stone guard curbs along the hill road */}
-            {[-1, 1].map((side) => (
-              <mesh
-                key={side}
-                position={[side * (oq.rampHalfWidth + 0.45), halfT + 0.65, 0]}
-              >
-                <boxGeometry args={[0.9, 1.4, seg.length]} />
-                <meshStandardMaterial color={PALETTE.sandstoneB} roughness={0.88} />
+          <group key={`ramp-${seg.index}`}>
+            <RigidBody
+              type="fixed"
+              position={[0, posY, posZ]}
+              rotation={[seg.angleX, 0, 0]}
+              colliders={false}
+              friction={0.95}
+            >
+              <CuboidCollider args={[oq.rampHalfWidth, halfT, seg.length / 2]} />
+              {/* Sloped cobblestone/asphalt road surface */}
+              <mesh receiveShadow={enableShadows}>
+                <boxGeometry args={[oq.rampHalfWidth * 2, slabThickness, seg.length]} />
+                <meshStandardMaterial color="#4A4947" roughness={0.92} />
               </mesh>
-            ))}
-            <CuboidCollider
-              args={[0.45, 1.3, seg.length / 2]}
-              position={[-(oq.rampHalfWidth + 0.45), halfT + 1.3, 0]}
-            />
-            <CuboidCollider
-              args={[0.45, 1.3, seg.length / 2]}
-              position={[oq.rampHalfWidth + 0.45, halfT + 1.3, 0]}
-            />
-          </RigidBody>
+              {/* Side stone guard curbs along the hill road */}
+              {[-1, 1].map((side) => (
+                <mesh
+                  key={side}
+                  position={[side * (oq.rampHalfWidth + 0.45), halfT + 0.65, 0]}
+                >
+                  <boxGeometry args={[0.9, 1.4, seg.length]} />
+                  <meshStandardMaterial color={PALETTE.sandstoneB} roughness={0.88} />
+                </mesh>
+              ))}
+              <CuboidCollider
+                args={[0.45, 1.3, seg.length / 2]}
+                position={[-(oq.rampHalfWidth + 0.45), halfT + 1.3, 0]}
+              />
+              <CuboidCollider
+                args={[0.45, 1.3, seg.length / 2]}
+                position={[oq.rampHalfWidth + 0.45, halfT + 1.3, 0]}
+              />
+            </RigidBody>
+
+            {/* Under-ramp hillside earth embankment strictly beneath the slab */}
+            {skirtTop > 0.08 && (
+              <mesh position={[0, skirtTop / 2 - 0.2, seg.centerZ]}>
+                <boxGeometry args={[oq.rampHalfWidth * 2 + 12, skirtHeight, 9.2]} />
+                <meshStandardMaterial color="#BFA07A" roughness={0.96} />
+              </mesh>
+            )}
+          </group>
         );
       })}
 
-      {/* Solid hillside mass beneath the ramp and hilltop plateau */}
-      <mesh position={[0, oq.elevation / 2 - 0.5, oq.rampEndZ - 65]} receiveShadow={enableShadows}>
-        <boxGeometry args={[128, oq.elevation + 1.0, 145]} />
-        <meshStandardMaterial color="#BFA07A" roughness={0.96} />
-      </mesh>
+      {/* Solid hillside mass strictly behind rampEndZ (top sits 4cm under cobblestone road) */}
       <mesh
-        position={[0, oq.elevation / 2 - 1.6, oq.rampStartZ - rampLen / 2]}
-        rotation={[Math.atan2(oq.elevation, rampLen), 0, 0]}
+        position={[0, oq.elevation / 2 - 0.04, plateauCenterZ]}
+        receiveShadow={enableShadows}
       >
-        <boxGeometry args={[52, 4.2, Math.hypot(rampLen, oq.elevation) + 4]} />
+        <boxGeometry args={[128, oq.elevation, plateauDepth]} />
         <meshStandardMaterial color="#BFA07A" roughness={0.96} />
       </mesh>
 
-      {/* Hilltop plateau physics ground & narrow street side walls */}
+      {/* Hilltop plateau physics ground (+Z edge EXACTLY flush with rampEndZ at y = elevation) */}
       <RigidBody type="fixed" colliders={false} friction={1.0}>
         <CuboidCollider
-          args={[oq.plazaRadius + 22, 1.0, 72]}
-          position={[0, oq.elevation - 1.0, oq.rampEndZ - 58]}
+          args={[oq.plazaRadius + 22, 1.0, plateauDepth / 2]}
+          position={[0, oq.elevation - 1.0, plateauCenterZ]}
         />
         <CuboidCollider
           args={[0.6, 2.5, streetLen / 2]}
@@ -278,17 +287,17 @@ export function OldQuarterZone({ enableShadows, registerZoneGroup }: OldQuarterZ
         </RigidBody>
       ))}
 
-      {/* Hilltop cobblestone street & turnaround square */}
+      {/* Hilltop cobblestone street & turnaround square (flush with ramp top at rampEndZ) */}
       <mesh
-        position={[0, oq.elevation + 0.01, streetCenterZ]}
+        position={[0, oq.elevation + 0.008, streetCenterZ]}
         rotation={[-Math.PI / 2, 0, 0]}
         receiveShadow={enableShadows}
       >
-        <planeGeometry args={[oq.streetHalfWidth * 2, streetLen + 6]} />
+        <planeGeometry args={[oq.streetHalfWidth * 2 + 2.0, streetLen]} />
         <meshStandardMaterial color="#665E54" roughness={0.94} />
       </mesh>
       <mesh
-        position={[0, oq.elevation + 0.015, oq.plazaZ]}
+        position={[0, oq.elevation + 0.014, oq.plazaZ]}
         rotation={[-Math.PI / 2, 0, 0]}
         receiveShadow={enableShadows}
       >
@@ -346,16 +355,16 @@ export function OldQuarterZone({ enableShadows, registerZoneGroup }: OldQuarterZ
           {/* Decorative archway spanning the hilltop street entry */}
         </group>
 
-        {/* Overhead old stone arch welcoming drivers at top of hill */}
+        {/* Overhead old stone arch welcoming drivers at top of hill (pillars clear of road) */}
         <group position={[0, oq.elevation, oq.rampEndZ - 4]}>
-          {[-6.8, 6.8].map((ax, i) => (
-            <mesh key={i} position={[ax, 3.4, 0]}>
-              <boxGeometry args={[1.6, 6.8, 1.8]} />
+          {[-7.8, 7.8].map((ax, i) => (
+            <mesh key={i} position={[ax, 3.6, 0]}>
+              <boxGeometry args={[1.5, 7.2, 1.7]} />
               <meshStandardMaterial color={PALETTE.sandstoneC} roughness={0.86} />
             </mesh>
           ))}
-          <mesh position={[0, 6.8, 0]}>
-            <boxGeometry args={[15.2, 1.35, 1.75]} />
+          <mesh position={[0, 7.2, 0]}>
+            <boxGeometry args={[17.1, 1.35, 1.7]} />
             <meshStandardMaterial color={PALETTE.sandstoneB} roughness={0.86} />
           </mesh>
         </group>

@@ -102,6 +102,8 @@ export const RENDER_CONFIG = {
 export const DEBUG_CONFIG = {
   /** Set to true to display live pointer & input state over the game screen */
   showInputOverlay: false,
+  /** Set to true to display Rapier physics collider wireframes in the 3D scene */
+  showColliders: false,
 } as const;
 
 export const ARABIC_TEXT = {
