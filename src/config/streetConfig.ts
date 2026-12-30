@@ -116,6 +116,8 @@ export const WORLD_CAMERA = {
     lookAtHeight: 2.85,
     positionDamping: 6.5,
     targetDamping: 9.0,
+    recenterDamping: 7.5,
+    recenterEpsilonRad: 0.015,
   },
   driving: {
     distance: 10.2,
@@ -128,8 +130,16 @@ export const WORLD_CAMERA = {
 } as const;
 
 export const TOUCH_TUNING = {
-  joystickDeadzone: 0.14,
-  joystickMaxRadius: 46,
+  /** Radial dead zone (0..1) before movement starts */
+  joystickDeadzone: 0.15,
+  /** Response curve exponent (>1 gives finer slow-walk control on light pushes) */
+  joystickResponseCurve: 1.65,
+  /** Maximum thumb travel radius (px) from floating joystick center */
+  joystickMaxRadius: 50,
+  /** Horizontal camera orbit sensitivity (radians per pixel dragged) */
+  cameraDragSensitivity: 0.0065,
+  /** Ignore sub-pixel touch jitter before starting horizontal camera turn */
+  cameraDragDeadzonePx: 2,
 } as const;
 
 export const STREET_TEXT = {
@@ -137,6 +147,14 @@ export const STREET_TEXT = {
   exitVan: 'انزل',
   resetVan: 'رجّع الفان',
   resetVanToast: 'رجّعنا الفان للطريق',
+  recenterCamera: 'توسيط الكاميرا',
+  shopPlaceName: 'المحل',
+  mapTitle: 'خريطة المدينة',
+  navigate: 'دلّني',
+  cancelNav: 'إلغاء',
+  arrivedToast: 'وصلت!',
+  metersShort: 'م',
+  closeMap: 'إغلاق',
   gas: 'بنزين',
   brake: 'فرامل',
   takePlate: 'احمل صحن',
@@ -159,4 +177,24 @@ export const STREET_TEXT = {
   reset: 'إعادة ضبط',
   backToMenu: 'رجوع للقائمة',
   pauseLabel: 'إيقاف مؤقت',
+  ordersTitle: 'الطلبات',
+  ordersEmpty: 'ما في طلبات حالياً — الطلب الجاي قريب!',
+  quickTakePlates: 'خد صحون',
+  deliverPlate: 'قدّم صحن',
+  noPlatesInHands: 'ما معك صحون!',
+  deliveredProgress: 'التسليم',
+  remainingPlates: 'باقي',
+  timeFrozen: 'الوقت متوقف',
+  marketValueLabel: 'بسعر السوق',
+  currency: 'ل.س',
+  paymentTitle: 'الحساب',
+  amountRequestedLabel: 'المبلغ المطلوب',
+  marketPricePrefix: 'السعر الرائج:',
+  fillMarketPrice: 'عبّي السعر الرائج',
+  confirmPayment: 'تأكيد واستلام',
+  newOrderToast: 'طلب جديد',
+  orderExpiredToast: 'انتهى وقت الطلب',
+  maxOrdersToast: 'عندك 3 طلبات حالياً',
+  paidToast: 'قبضت',
+  debugSpawnOrder: '+ طلب تجريبي',
 } as const;

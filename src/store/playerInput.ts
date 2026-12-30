@@ -16,6 +16,11 @@ export interface PlayerInputState {
   joystickY: number;
   joystickPointerId: number | null;
 
+  /** On-foot camera horizontal drag (isolated from joystick & buttons) */
+  cameraDragPointerId: number | null;
+  cameraYawDeltaAccum: number;
+  cameraRecenterRequested: boolean;
+
   /** Driving pedal states (0..1) */
   touchThrottle: number;
   touchBrake: number;
@@ -47,6 +52,9 @@ export const playerInput: PlayerInputState = {
   joystickX: 0,
   joystickY: 0,
   joystickPointerId: null,
+  cameraDragPointerId: null,
+  cameraYawDeltaAccum: 0,
+  cameraRecenterRequested: false,
   touchThrottle: 0,
   touchBrake: 0,
   touchSteerLeft: 0,
@@ -96,6 +104,9 @@ export function resetPlayerInput(reason = 'reset'): void {
   playerInput.joystickX = 0;
   playerInput.joystickY = 0;
   playerInput.joystickPointerId = null;
+  playerInput.cameraDragPointerId = null;
+  playerInput.cameraYawDeltaAccum = 0;
+  playerInput.cameraRecenterRequested = false;
   playerInput.touchThrottle = 0;
   playerInput.touchBrake = 0;
   playerInput.touchSteerLeft = 0;

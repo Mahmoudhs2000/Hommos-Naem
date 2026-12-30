@@ -75,6 +75,10 @@ export function VanController({ enableShadows, runtimeRefs }: VanControllerProps
 
   const playerMode = useGameStore((s) => s.playerMode);
   const worldPaused = useGameStore((s) => s.worldPaused);
+  const mapOpen = useGameStore((s) => s.mapOpen);
+  const ordersPanelOpen = useGameStore((s) => s.ordersPanelOpen);
+  const pendingPaymentOrderId = useGameStore((s) => s.pendingPaymentOrderId);
+  const activeModal = useGameStore((s) => s.activeModal);
   const vehicleToggleTick = useGameStore((s) => s.vehicleToggleTick);
   const resetVanTick = useGameStore((s) => s.resetVanTick);
   const setCanExitVan = useGameStore((s) => s.setCanExitVan);
@@ -92,7 +96,14 @@ export function VanController({ enableShadows, runtimeRefs }: VanControllerProps
     lastToggleRef.current = vehicleToggleTick;
 
     const state = useGameStore.getState();
-    if (state.worldPaused || state.unloadPanelOpen) {
+    if (
+      state.worldPaused ||
+      state.unloadPanelOpen ||
+      state.mapOpen ||
+      state.ordersPanelOpen ||
+      state.pendingPaymentOrderId !== null ||
+      state.activeModal !== 'none'
+    ) {
       return;
     }
 
@@ -165,7 +176,14 @@ export function VanController({ enableShadows, runtimeRefs }: VanControllerProps
 
   useFrame((_, delta) => {
     const rb = rigidBodyRef.current;
-    if (!rb || worldPaused) {
+    if (
+      !rb ||
+      worldPaused ||
+      mapOpen ||
+      ordersPanelOpen ||
+      pendingPaymentOrderId !== null ||
+      activeModal !== 'none'
+    ) {
       return;
     }
 

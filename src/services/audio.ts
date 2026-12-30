@@ -123,6 +123,51 @@ class AudioManager {
     }
   }
 
+  /**
+   * Plays a brief synthesized chime via Web Audio (used for order alerts,
+   * delivery handover, and payment confirmation without requiring MP3 files).
+   */
+  playChime(kind: 'newOrder' | 'deliver' | 'paid'): void {
+    if (!this.soundEnabled || this.isPausedByBackground) {
+      return;
+    }
+    try {
+      const ctx =
+        Howler.ctx ??
+        (typeof window !== 'undefined' && 'AudioContext' in window
+          ? new AudioContext()
+          : null);
+      if (!ctx) return;
+      if (ctx.state === 'suspended') {
+        void ctx.resume();
+      }
+
+      const now = ctx.currentTime;
+      const notes =
+        kind === 'newOrder'
+          ? [660, 880, 1100]
+          : kind === 'deliver'
+            ? [523.25, 659.25]
+            : [523.25, 659.25, 783.99, 1046.5];
+
+      notes.forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = kind === 'newOrder' ? 'triangle' : 'sine';
+        osc.frequency.setValueAtTime(freq, now + i * 0.085);
+        gain.gain.setValueAtTime(0.001, now + i * 0.085);
+        gain.gain.linearRampToValueAtTime(0.14, now + i * 0.085 + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.085 + 0.28);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + i * 0.085);
+        osc.stop(now + i * 0.085 + 0.3);
+      });
+    } catch {
+      // Safe no-op if audio playback is blocked.
+    }
+  }
+
   dispose(): void {
     this.stopMusic();
     this.sfxCache.forEach((howl) => howl.unload());

@@ -9,6 +9,8 @@ import { useGameStore } from '@/src/store/gameStore';
 import { detectSoftwareGl } from '@/src/components/three/utils/isSoftwareGl';
 import { GoldenHourSky } from '@/src/components/three/GoldenHourSky';
 import { RoomEnvLight } from '@/src/components/three/RoomEnvLight';
+import { NavigationWorldLayer } from '@/src/components/three/world/NavigationWorldLayer';
+import { OrderCustomersLayer } from '@/src/components/three/world/OrderCustomersLayer';
 import { TownEnvironment } from '@/src/components/three/world/TownEnvironment';
 import { ArenaCameraRig } from './ArenaCameraRig';
 import { PlayerController } from './PlayerController';
@@ -69,6 +71,10 @@ export function ArenaCanvas() {
   const graphicsQuality = useGameStore((s) => s.settings.graphicsQuality);
   const isAppHidden = useGameStore((s) => s.isAppHidden);
   const worldPaused = useGameStore((s) => s.worldPaused);
+  const mapOpen = useGameStore((s) => s.mapOpen);
+  const ordersPanelOpen = useGameStore((s) => s.ordersPanelOpen);
+  const pendingPaymentOrderId = useGameStore((s) => s.pendingPaymentOrderId);
+  const activeModal = useGameStore((s) => s.activeModal);
   const worldSessionId = useGameStore((s) => s.worldSessionId);
   const [contextLost, setContextLost] = useState(false);
 
@@ -163,7 +169,14 @@ export function ArenaCanvas() {
           <Physics
             debug={DEBUG_CONFIG.showColliders}
             gravity={[0, STREET_WORLD.gravity, 0]}
-            paused={worldPaused || isAppHidden}
+            paused={
+              worldPaused ||
+              mapOpen ||
+              ordersPanelOpen ||
+              pendingPaymentOrderId !== null ||
+              activeModal !== 'none' ||
+              isAppHidden
+            }
             timeStep={1 / 60}
           >
             <TownEnvironment enableShadows={enableShadows} />
@@ -172,6 +185,8 @@ export function ArenaCanvas() {
           </Physics>
         </Suspense>
 
+        <OrderCustomersLayer enableShadows={enableShadows} />
+        <NavigationWorldLayer runtimeRefs={runtimeRefs} />
         <ArenaCameraRig runtimeRefs={runtimeRefs} />
       </Canvas>
     </div>

@@ -41,7 +41,15 @@ export default function App() {
         return true;
       }
       if (state.screen === 'game') {
-        if (state.unloadPanelOpen) {
+        if (state.pendingPaymentOrderId !== null) {
+          // Payment modal requires explicit confirmation
+          return true;
+        }
+        if (state.ordersPanelOpen) {
+          state.setOrdersPanelOpen(false);
+        } else if (state.mapOpen) {
+          state.setMapOpen(false);
+        } else if (state.unloadPanelOpen) {
           state.setUnloadPanelOpen(false);
         } else if (state.worldPaused) {
           state.returnToMenu();

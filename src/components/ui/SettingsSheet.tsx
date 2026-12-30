@@ -1,6 +1,9 @@
-import { Music, Smartphone, Sparkles, Volume2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Coins, Music, Smartphone, Sparkles, Volume2 } from 'lucide-react';
+import { getDifficultyConfig } from '@/src/config/difficulty';
 import { ARABIC_TEXT, type GraphicsQuality } from '@/src/config/gameConfig';
 import { audioManager } from '@/src/services/audio';
+import { parseWholeNumber, sanitizeWholeNumberInput } from '@/src/services/orders';
 import { platform } from '@/src/services/platform';
 import { useGameStore } from '@/src/store/gameStore';
 import { ChunkyButton } from './ChunkyButton';
@@ -55,12 +58,36 @@ export function SettingsSheet() {
   const settings = useGameStore((s) => s.settings);
   const closeModal = useGameStore((s) => s.closeModal);
   const updateSettings = useGameStore((s) => s.updateSettings);
+  const minMarketPrice = getDifficultyConfig().orders.minMarketPrice;
+  const [priceText, setPriceText] = useState(String(settings.marketPrice));
+
+  useEffect(() => {
+    if (activeModal === 'settings') {
+      setPriceText(String(settings.marketPrice));
+    }
+  }, [activeModal, settings.marketPrice]);
 
   const setQuality = (graphicsQuality: GraphicsQuality) => {
     audioManager.unlock();
     audioManager.playSfx('toggle');
     platform.haptic('light');
     updateSettings({ graphicsQuality });
+  };
+
+  const handlePriceChange = (raw: string) => {
+    const cleaned = sanitizeWholeNumberInput(raw);
+    setPriceText(cleaned);
+    const parsed = parseWholeNumber(cleaned);
+    if (parsed !== null && parsed >= minMarketPrice) {
+      updateSettings({ marketPrice: parsed });
+    }
+  };
+
+  const handlePriceBlur = () => {
+    const parsed = parseWholeNumber(priceText);
+    const clamped = parsed !== null && parsed >= minMarketPrice ? parsed : minMarketPrice;
+    setPriceText(String(clamped));
+    updateSettings({ marketPrice: clamped });
   };
 
   return (
@@ -121,6 +148,34 @@ export function SettingsSheet() {
                 </button>
               );
             })}
+          </div>
+        </div>
+
+        {/* Market price setting (new Syrian pounds) */}
+        <div className="flex min-h-[58px] items-center justify-between gap-3 border-t-[2px] border-[#1F2A44]/10 pt-3">
+          <div className="flex items-center gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-[2.5px] border-[#1F2A44] bg-[#E9B44C]/45 text-[#1F2A44]">
+              <Coins className="h-5 w-5" strokeWidth={2.5} />
+            </span>
+            <span className="font-body text-sm font-extrabold leading-tight text-[#1F2A44]">
+              {ARABIC_TEXT.settings.marketPrice}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <input
+              type="text"
+              inputMode="numeric"
+              autoComplete="off"
+              value={priceText}
+              onChange={(e) => handlePriceChange(e.target.value)}
+              onBlur={handlePriceBlur}
+              aria-label={ARABIC_TEXT.settings.marketPrice}
+              className="min-h-[46px] w-[86px] rounded-xl border-[3px] border-[#1F2A44] bg-white px-2 text-center font-display text-xl tabular-nums text-[#1F2A44] focus:border-[#2F7D4A] focus:outline-none"
+            />
+            <span className="font-body text-xs font-extrabold text-[#1F2A44]">
+              {ARABIC_TEXT.settings.currency}
+            </span>
           </div>
         </div>
 

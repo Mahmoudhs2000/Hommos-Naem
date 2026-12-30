@@ -2,13 +2,17 @@ import { useEffect } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Car,
+  Coins,
   Home,
   LogOut,
+  Map as MapIcon,
   PackageOpen,
   PackagePlus,
   Pause,
   Play,
+  Plus,
   RotateCcw,
+  ShoppingBag,
   Undo2,
   UtensilsCrossed,
 } from 'lucide-react';
@@ -19,6 +23,11 @@ import { playerInput, resetPlayerInput } from '@/src/store/playerInput';
 import { ChunkyButton } from './ChunkyButton';
 import { DrivingControls } from './DrivingControls';
 import { InputDebugOverlay } from './InputDebugOverlay';
+import { MapOverlay } from './MapOverlay';
+import { NavigationHud } from './NavigationHud';
+import { OnFootCameraDragZone, OnFootRecenterButton } from './OnFootCameraControls';
+import { OrdersPanel } from './OrdersPanel';
+import { PaymentModal } from './PaymentModal';
 import { PlateIcon } from './PlateIcon';
 import { VanUnloadPanel } from './VanUnloadPanel';
 import { VirtualJoystick } from './VirtualJoystick';
@@ -39,6 +48,14 @@ export function ArenaHud() {
   const nearVanBackDoor = useGameStore((s) => s.nearVanBackDoor);
   const worldPaused = useGameStore((s) => s.worldPaused);
   const unloadPanelOpen = useGameStore((s) => s.unloadPanelOpen);
+  const mapOpen = useGameStore((s) => s.mapOpen);
+  const ordersPanelOpen = useGameStore((s) => s.ordersPanelOpen);
+  const pendingPaymentOrderId = useGameStore((s) => s.pendingPaymentOrderId);
+  const activeModal = useGameStore((s) => s.activeModal);
+  const isAppHidden = useGameStore((s) => s.isAppHidden);
+  const orders = useGameStore((s) => s.orders);
+  const nearOrderCustomerId = useGameStore((s) => s.nearOrderCustomerId);
+  const wallet = useGameStore((s) => s.wallet);
   const handsPlates = useGameStore((s) => s.handsPlates);
   const vanPlates = useGameStore((s) => s.vanPlates);
   const toastMessage = useGameStore((s) => s.toastMessage);
@@ -46,6 +63,8 @@ export function ArenaHud() {
 
   const setWorldPaused = useGameStore((s) => s.setWorldPaused);
   const setUnloadPanelOpen = useGameStore((s) => s.setUnloadPanelOpen);
+  const setMapOpen = useGameStore((s) => s.setMapOpen);
+  const setOrdersPanelOpen = useGameStore((s) => s.setOrdersPanelOpen);
   const resetWorld = useGameStore((s) => s.resetWorld);
   const returnToMenu = useGameStore((s) => s.returnToMenu);
   const triggerVehicleToggle = useGameStore((s) => s.triggerVehicleToggle);
@@ -53,11 +72,44 @@ export function ArenaHud() {
   const takePlateFromShop = useGameStore((s) => s.takePlateFromShop);
   const returnPlateToShop = useGameStore((s) => s.returnPlateToShop);
   const loadPlateToVan = useGameStore((s) => s.loadPlateToVan);
+  const quickTakePlatesFromVan = useGameStore((s) => s.quickTakePlatesFromVan);
+  const deliverPlateToOrder = useGameStore((s) => s.deliverPlateToOrder);
+  const spawnOrderNow = useGameStore((s) => s.spawnOrderNow);
+  const tickOrders = useGameStore((s) => s.tickOrders);
   const clearToast = useGameStore((s) => s.clearToast);
 
   const { maxHandsPlates, maxVanPlates } = getDifficultyConfig().inventory;
+  const { maxActive, enableDebugSpawnButton } = getDifficultyConfig().orders;
   const handsFull = handsPlates.length >= maxHandsPlates;
   const handsEmpty = handsPlates.length === 0;
+  const paymentOpen = pendingPaymentOrderId !== null;
+  const modalBlocking =
+    worldPaused || mapOpen || ordersPanelOpen || paymentOpen || activeModal !== 'none';
+  const timersPaused = modalBlocking || isAppHidden;
+
+  const activeOrderNearCustomer = nearOrderCustomerId
+    ? orders.find((o) => o.id === nearOrderCustomerId && o.deliveredPlates < o.requiredPlates) ??
+      null
+    : null;
+  const canQuickTake =
+    vanPlates.length > 0 && !handsFull && orders.some((o) => o.deliveredPlates < o.requiredPlates);
+
+  // Order timer & spawn queue tick (pauses on map, orders, settings, payment, pause, background)
+  useEffect(() => {
+    if (timersPaused) {
+      return;
+    }
+    let lastTime = Date.now();
+    const interval = window.setInterval(() => {
+      const now = Date.now();
+      const dtSec = Math.min(1, (now - lastTime) / 1000);
+      lastTime = now;
+      if (dtSec > 0) {
+        tickOrders(dtSec);
+      }
+    }, 250);
+    return () => window.clearInterval(interval);
+  }, [timersPaused, tickOrders]);
 
   // Auto-dismiss short toast notifications
   useEffect(() => {
@@ -70,15 +122,23 @@ export function ArenaHud() {
     return () => window.clearTimeout(timer);
   }, [toastMessage, toastTick, clearToast]);
 
-  // Reset transient inputs when mode changes, pause opens, or unload panel opens
+  // Reset transient inputs when mode changes or any overlay opens
   useEffect(() => {
     const reason = worldPaused
       ? 'pause'
-      : unloadPanelOpen
-        ? 'unloadPanel'
-        : `mode:${playerMode}`;
+      : paymentOpen
+        ? 'payment'
+        : ordersPanelOpen
+          ? 'ordersPanel'
+          : mapOpen
+            ? 'mapOpen'
+            : activeModal !== 'none'
+              ? 'modal'
+              : unloadPanelOpen
+                ? 'unloadPanel'
+                : `mode:${playerMode}`;
     resetPlayerInput(reason);
-  }, [playerMode, worldPaused, unloadPanelOpen]);
+  }, [playerMode, worldPaused, paymentOpen, ordersPanelOpen, mapOpen, activeModal, unloadPanelOpen]);
 
   // Keyboard testing support + safety release on blur/visibilitychange
   useEffect(() => {
@@ -112,7 +172,14 @@ export function ArenaHud() {
           break;
         case 'Escape': {
           const s = useGameStore.getState();
-          if (s.unloadPanelOpen) {
+          if (s.pendingPaymentOrderId !== null) {
+            break;
+          }
+          if (s.ordersPanelOpen) {
+            s.setOrdersPanelOpen(false);
+          } else if (s.mapOpen) {
+            s.setMapOpen(false);
+          } else if (s.unloadPanelOpen) {
             s.setUnloadPanelOpen(false);
           } else {
             s.setWorldPaused(!s.worldPaused);
@@ -172,14 +239,14 @@ export function ArenaHud() {
     };
   }, []);
 
-  const showControls = !worldPaused && !unloadPanelOpen;
+  const showControls = !modalBlocking && !unloadPanelOpen;
 
   return (
     <div className="pointer-events-none fixed inset-0 z-20">
       {/* Top corner: Hands & Van plate counters */}
       <div
         dir="rtl"
-        className="pointer-events-none fixed left-0 top-0 flex flex-col items-start gap-2 safe-area-panel"
+        className="pointer-events-none fixed left-0 top-0 z-10 flex flex-col items-start gap-2 safe-area-panel"
       >
         <div
           className="flex items-center gap-3 rounded-2xl border-[3px] border-[#1F2A44] bg-[#FFF1D0] px-3.5 py-2 text-[#1F2A44]"
@@ -200,6 +267,32 @@ export function ArenaHud() {
               {STREET_TEXT.vanHud} {vanPlates.length}/{maxVanPlates}
             </span>
           </div>
+        </div>
+
+        {/* Wallet badge + optional debug spawn order pill */}
+        <div className="flex items-center gap-2">
+          <div
+            className="flex items-center gap-1.5 rounded-2xl border-[3px] border-[#1F2A44] bg-[#E9B44C] px-3 py-1.5 text-[#1F2A44]"
+            style={{ boxShadow: '0 3px 0 #1F2A44' }}
+          >
+            <Coins className="h-4 w-4 text-[#1F2A44]" strokeWidth={2.8} />
+            <span className="font-body text-xs font-extrabold tabular-nums">
+              {wallet} {STREET_TEXT.currency}
+            </span>
+          </div>
+
+          {enableDebugSpawnButton && showControls && (
+            <button
+              type="button"
+              onClick={() => spawnOrderNow()}
+              disabled={orders.length >= maxActive}
+              className="pointer-events-auto flex min-h-[34px] items-center gap-1 rounded-xl border-[2.5px] border-[#1F2A44] bg-[#FFF1D0] px-2.5 font-body text-[11px] font-extrabold text-[#1F2A44] disabled:opacity-45 active:translate-y-[1px]"
+              style={{ boxShadow: '0 2px 0 #1F2A44' }}
+            >
+              <Plus className="h-3.5 w-3.5" strokeWidth={3} />
+              <span>{STREET_TEXT.debugSpawnOrder}</span>
+            </button>
+          )}
         </div>
 
         {/* Small "انزل" and stuck "رجّع الفان" buttons directly below counters while driving */}
@@ -255,17 +348,49 @@ export function ArenaHud() {
         )}
       </div>
 
-      {/* Top-right Pause button (Arabic RTL top-start) */}
-      <div className="pointer-events-auto fixed right-0 top-0 safe-area-panel">
-        <ChunkyButton
-          variant="cream"
-          size="sm"
-          aria-label={STREET_TEXT.pauseLabel}
-          icon={<Pause className="h-5 w-5" strokeWidth={3} />}
-          onClick={() => setWorldPaused(true)}
-        >
-          {STREET_TEXT.pauseTitle}
-        </ChunkyButton>
+      {/* Top-center next-turn guidance arrow & distance banner */}
+      <NavigationHud />
+
+      {/* Top-right Orders icon (with badge), Map icon, Pause button, and recenter button */}
+      <div className="pointer-events-none fixed right-0 top-0 z-10 flex flex-col items-end gap-2 safe-area-panel">
+        <div className="pointer-events-auto flex items-center gap-2">
+          <button
+            type="button"
+            aria-label={STREET_TEXT.ordersTitle}
+            onClick={() => setOrdersPanelOpen(true)}
+            className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-[3px] border-[#1F2A44] bg-[#FFF1D0] text-[#1F2A44] transition-transform active:translate-y-[2px]"
+            style={{ boxShadow: '0 4px 0 #1F2A44' }}
+          >
+            <ShoppingBag className="h-5 w-5 text-[#D9482B]" strokeWidth={2.8} />
+            {orders.length > 0 && (
+              <span className="absolute -right-1 -top-1 flex h-6 min-w-[24px] items-center justify-center rounded-full border-[2px] border-[#1F2A44] bg-[#D9482B] px-1 font-body text-[11px] font-extrabold leading-none tabular-nums text-[#FFF1D0]">
+                {orders.length}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            aria-label={STREET_TEXT.mapTitle}
+            onClick={() => setMapOpen(true)}
+            className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-[3px] border-[#1F2A44] bg-[#FFF1D0] text-[#1F2A44] transition-transform active:translate-y-[2px]"
+            style={{ boxShadow: '0 4px 0 #1F2A44' }}
+          >
+            <MapIcon className="h-5 w-5 text-[#2F7D4A]" strokeWidth={2.8} />
+          </button>
+
+          <ChunkyButton
+            variant="cream"
+            size="sm"
+            aria-label={STREET_TEXT.pauseLabel}
+            icon={<Pause className="h-5 w-5" strokeWidth={3} />}
+            onClick={() => setWorldPaused(true)}
+          >
+            {STREET_TEXT.pauseTitle}
+          </ChunkyButton>
+        </div>
+
+        {showControls && playerMode === 'onFoot' && <OnFootRecenterButton />}
       </div>
 
       {/* Short centered toast notification */}
@@ -289,16 +414,18 @@ export function ArenaHud() {
         )}
       </AnimatePresence>
 
-      {/* ON-FOOT CONTROLS (dir="ltr" so joystick stays strictly bottom-left, actions bottom-right) */}
+      {/* ON-FOOT CONTROLS (floating joystick left, horizontal camera drag right, actions bottom-right) */}
       {showControls && playerMode === 'onFoot' && (
-        <div
-          dir="ltr"
-          className="pointer-events-none fixed inset-x-0 bottom-0 flex items-end justify-between safe-area-panel"
-        >
+        <>
           <VirtualJoystick />
+          <OnFootCameraDragZone />
 
-          {/* Bottom-right contextual action stack (zero overlap with joystick) */}
-          <div className="pointer-events-auto flex flex-col items-end gap-2.5">
+          <div
+            dir="ltr"
+            className="pointer-events-none fixed bottom-0 right-0 z-10 flex items-end justify-end safe-area-panel"
+          >
+            {/* Bottom-right contextual action stack (above camera drag zone) */}
+            <div className="pointer-events-auto flex flex-col items-end gap-2.5">
             {/* Shop counter buttons */}
             <AnimatePresence>
               {nearShopCounter && (
@@ -344,8 +471,19 @@ export function ArenaHud() {
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: 10, scale: 0.92 }}
                   transition={{ duration: 0.16 }}
-                  className="flex items-center gap-2.5"
+                  className="flex flex-wrap items-center justify-end gap-2"
                 >
+                  {canQuickTake && (
+                    <ChunkyButton
+                      variant="parsley"
+                      size="md"
+                      icon={<UtensilsCrossed className="h-5 w-5" strokeWidth={2.6} />}
+                      onClick={() => quickTakePlatesFromVan()}
+                    >
+                      {STREET_TEXT.quickTakePlates}
+                    </ChunkyButton>
+                  )}
+
                   <ChunkyButton
                     variant="cream"
                     size="md"
@@ -365,6 +503,34 @@ export function ArenaHud() {
                       {STREET_TEXT.loadVan}
                     </ChunkyButton>
                   )}
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            {/* Customer delivery button */}
+            <AnimatePresence>
+              {activeOrderNearCustomer && (
+                <motion.div
+                  key={`deliver-btn-${activeOrderNearCustomer.id}`}
+                  initial={{ opacity: 0, scale: 0.88, y: 12 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.88, y: 10 }}
+                  transition={{ type: 'spring', stiffness: 360, damping: 24 }}
+                >
+                  <ChunkyButton
+                    variant="parsley"
+                    size="lg"
+                    soundKey="click"
+                    hapticStyle="light"
+                    disabled={handsEmpty}
+                    icon={<UtensilsCrossed className="h-6 w-6" strokeWidth={2.8} />}
+                    onClick={() => deliverPlateToOrder(activeOrderNearCustomer.id)}
+                  >
+                    {STREET_TEXT.deliverPlate} (
+                    {activeOrderNearCustomer.requiredPlates -
+                      activeOrderNearCustomer.deliveredPlates}
+                    )
+                  </ChunkyButton>
                 </motion.div>
               )}
             </AnimatePresence>
@@ -392,8 +558,9 @@ export function ArenaHud() {
                 </motion.div>
               )}
             </AnimatePresence>
+            </div>
           </div>
-        </div>
+        </>
       )}
 
       {/* DRIVING CONTROLS (pedals bottom-left, steering bottom-right) */}
@@ -404,6 +571,15 @@ export function ArenaHud() {
 
       {/* 10-slot Van Unload Panel */}
       <VanUnloadPanel />
+
+      {/* Full-screen procedural town map */}
+      <MapOverlay />
+
+      {/* Active orders panel */}
+      <OrdersPanel />
+
+      {/* Mandatory payment confirmation modal */}
+      <PaymentModal />
 
       {/* Pause modal returning to main menu & resetting plates + world */}
       <AnimatePresence>

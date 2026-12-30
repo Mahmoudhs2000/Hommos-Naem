@@ -4,7 +4,7 @@ import { CapsuleCollider, type RapierRigidBody, RigidBody } from '@react-three/r
 import * as THREE from 'three';
 import { MODEL_PATHS } from '@/src/config/assets';
 import { getDifficultyConfig } from '@/src/config/difficulty';
-import { SHOP_CONFIG, TOUCH_TUNING, WORLD_MODELS } from '@/src/config/streetConfig';
+import { SHOP_CONFIG, WORLD_MODELS } from '@/src/config/streetConfig';
 import { useGameStore } from '@/src/store/gameStore';
 import { getMoveVector } from '@/src/store/playerInput';
 import { ModelErrorBoundary } from '@/src/components/three/ModelErrorBoundary';
@@ -27,19 +27,31 @@ export function PlayerController({ enableShadows, runtimeRefs }: PlayerControlle
   const lastCanEnterRef = useRef(false);
   const lastNearShopRef = useRef(false);
   const lastNearBackDoorRef = useRef(false);
+  const lastNearOrderIdRef = useRef<string | null>(null);
   const wasDrivingRef = useRef(false);
 
   const playerMode = useGameStore((s) => s.playerMode);
   const worldPaused = useGameStore((s) => s.worldPaused);
   const unloadPanelOpen = useGameStore((s) => s.unloadPanelOpen);
+  const mapOpen = useGameStore((s) => s.mapOpen);
+  const ordersPanelOpen = useGameStore((s) => s.ordersPanelOpen);
+  const pendingPaymentOrderId = useGameStore((s) => s.pendingPaymentOrderId);
+  const activeModal = useGameStore((s) => s.activeModal);
   const handsPlates = useGameStore((s) => s.handsPlates);
   const setCanEnterVan = useGameStore((s) => s.setCanEnterVan);
   const setNearShopCounter = useGameStore((s) => s.setNearShopCounter);
   const setNearVanBackDoor = useGameStore((s) => s.setNearVanBackDoor);
+  const setNearOrderCustomerId = useGameStore((s) => s.setNearOrderCustomerId);
 
   const { colliderHalfHeight, colliderRadius, carriedPlateOffsets } = WORLD_MODELS.man;
   const isOnFoot = playerMode === 'onFoot';
-  const movementLocked = worldPaused || unloadPanelOpen;
+  const movementLocked =
+    worldPaused ||
+    unloadPanelOpen ||
+    mapOpen ||
+    ordersPanelOpen ||
+    pendingPaymentOrderId !== null ||
+    activeModal !== 'none';
 
   useFrame((_, delta) => {
     const rb = rigidBodyRef.current;
@@ -99,14 +111,18 @@ export function PlayerController({ enableShadows, runtimeRefs }: PlayerControlle
           lastNearBackDoorRef.current = false;
           setNearVanBackDoor(false);
         }
+        if (lastNearOrderIdRef.current !== null) {
+          lastNearOrderIdRef.current = null;
+          setNearOrderCustomerId(null);
+        }
       }
       return;
     }
 
-    // Camera-relative horizontal movement
+    // Camera-yaw-relative horizontal movement (deadzone + curve already applied on joystick)
     const move = getMoveVector();
     const mag = Math.hypot(move.x, move.y);
-    const hasInput = mag > TOUCH_TUNING.joystickDeadzone;
+    const hasInput = mag > 0.001;
 
     let targetVx = 0;
     let targetVz = 0;
@@ -137,6 +153,15 @@ export function PlayerController({ enableShadows, runtimeRefs }: PlayerControlle
     const blend = 1 - Math.exp(-accel * dt);
     velocityRef.current.x += (targetVx - velocityRef.current.x) * blend;
     velocityRef.current.z += (targetVz - velocityRef.current.z) * blend;
+
+    // Snap cleanly to zero when stopping so the man never slides
+    if (
+      !hasInput &&
+      Math.hypot(velocityRef.current.x, velocityRef.current.z) < diff.stopSpeedThreshold
+    ) {
+      velocityRef.current.x = 0;
+      velocityRef.current.z = 0;
+    }
 
     const currentLinvel = rb.linvel();
     rb.setLinvel(
@@ -186,6 +211,24 @@ export function PlayerController({ enableShadows, runtimeRefs }: PlayerControlle
     if (nearShop !== lastNearShopRef.current) {
       lastNearShopRef.current = nearShop;
       setNearShopCounter(nearShop);
+    }
+
+    // 4. Nearest active order customer within interactDistance
+    const orderInteractDist = getDifficultyConfig().orders.interactDistance;
+    const activeOrders = useGameStore.getState().orders;
+    let nearestOrderId: string | null = null;
+    let nearestDist = orderInteractDist;
+    for (const order of activeOrders) {
+      if (order.deliveredPlates >= order.requiredPlates) continue;
+      const d = Math.hypot(pos.x - order.doorPosition[0], pos.z - order.doorPosition[2]);
+      if (d <= nearestDist) {
+        nearestDist = d;
+        nearestOrderId = order.id;
+      }
+    }
+    if (nearestOrderId !== lastNearOrderIdRef.current) {
+      lastNearOrderIdRef.current = nearestOrderId;
+      setNearOrderCustomerId(nearestOrderId);
     }
   });
 

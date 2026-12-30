@@ -29,6 +29,7 @@ export const PALETTE = {
 
 export const STORAGE_KEYS = {
   settings: 'hummus_naem_settings_v1',
+  wallet: 'hummus_naem_wallet_v1',
 } as const;
 
 export const MODEL_TUNING = {
@@ -126,6 +127,8 @@ export const ARABIC_TEXT = {
     graphicsHigh: 'عالية',
     on: 'شغّال',
     off: 'مطفي',
+    marketPrice: 'سعر صحن الحمص الرائج',
+    currency: 'ل.س',
     close: 'تمام',
   },
   howToPlay: {
