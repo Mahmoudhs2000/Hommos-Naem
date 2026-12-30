@@ -90,6 +90,8 @@ interface GameStoreState {
   unloadPanelOpen: boolean;
   worldSessionId: number;
   vehicleToggleTick: number;
+  vanStuck: boolean;
+  resetVanTick: number;
 
   // Single source of truth for hummus plates (shop is unlimited)
   handsPlates: HummusPlate[];
@@ -118,6 +120,8 @@ interface GameStoreState {
   setUnloadPanelOpen: (open: boolean) => void;
   resetWorld: () => void;
   triggerVehicleToggle: () => void;
+  setVanStuck: (stuck: boolean) => void;
+  triggerResetVan: () => void;
 
   // Atomic plate transfers (never duplicate or lose a plate)
   takePlateFromShop: () => boolean;
@@ -156,6 +160,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   unloadPanelOpen: false,
   worldSessionId: 0,
   vehicleToggleTick: 0,
+  vanStuck: false,
+  resetVanTick: 0,
 
   handsPlates: [],
   vanPlates: [],
@@ -180,6 +186,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       handsPlates: [],
       vanPlates: [],
       toastMessage: null,
+      vanStuck: false,
       worldSessionId: state.worldSessionId + 1,
     }));
   },
@@ -198,6 +205,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       handsPlates: [],
       vanPlates: [],
       toastMessage: null,
+      vanStuck: false,
       worldSessionId: state.worldSessionId + 1,
     })),
 
@@ -279,11 +287,21 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       handsPlates: [],
       vanPlates: [],
       toastMessage: null,
+      vanStuck: false,
       worldSessionId: state.worldSessionId + 1,
     })),
 
   triggerVehicleToggle: () =>
     set((state) => ({ vehicleToggleTick: state.vehicleToggleTick + 1 })),
+
+  setVanStuck: (vanStuck) =>
+    set((state) => (state.vanStuck === vanStuck ? state : { vanStuck })),
+
+  triggerResetVan: () =>
+    set((state) => ({
+      vanStuck: false,
+      resetVanTick: state.resetVanTick + 1,
+    })),
 
   takePlateFromShop: () => {
     const { handsPlates } = get();

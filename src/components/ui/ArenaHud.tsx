@@ -18,6 +18,7 @@ import { useGameStore } from '@/src/store/gameStore';
 import { playerInput, resetPlayerInput } from '@/src/store/playerInput';
 import { ChunkyButton } from './ChunkyButton';
 import { DrivingControls } from './DrivingControls';
+import { InputDebugOverlay } from './InputDebugOverlay';
 import { PlateIcon } from './PlateIcon';
 import { VanUnloadPanel } from './VanUnloadPanel';
 import { VirtualJoystick } from './VirtualJoystick';
@@ -33,6 +34,7 @@ export function ArenaHud() {
   const playerMode = useGameStore((s) => s.playerMode);
   const canEnterVan = useGameStore((s) => s.canEnterVan);
   const canExitVan = useGameStore((s) => s.canExitVan);
+  const vanStuck = useGameStore((s) => s.vanStuck);
   const nearShopCounter = useGameStore((s) => s.nearShopCounter);
   const nearVanBackDoor = useGameStore((s) => s.nearVanBackDoor);
   const worldPaused = useGameStore((s) => s.worldPaused);
@@ -47,6 +49,7 @@ export function ArenaHud() {
   const resetWorld = useGameStore((s) => s.resetWorld);
   const returnToMenu = useGameStore((s) => s.returnToMenu);
   const triggerVehicleToggle = useGameStore((s) => s.triggerVehicleToggle);
+  const triggerResetVan = useGameStore((s) => s.triggerResetVan);
   const takePlateFromShop = useGameStore((s) => s.takePlateFromShop);
   const returnPlateToShop = useGameStore((s) => s.returnPlateToShop);
   const loadPlateToVan = useGameStore((s) => s.loadPlateToVan);
@@ -69,7 +72,12 @@ export function ArenaHud() {
 
   // Reset transient inputs when mode changes, pause opens, or unload panel opens
   useEffect(() => {
-    resetPlayerInput();
+    const reason = worldPaused
+      ? 'pause'
+      : unloadPanelOpen
+        ? 'unloadPanel'
+        : `mode:${playerMode}`;
+    resetPlayerInput(reason);
   }, [playerMode, worldPaused, unloadPanelOpen]);
 
   // Keyboard testing support + safety release on blur/visibilitychange
@@ -135,19 +143,24 @@ export function ArenaHud() {
       }
     };
 
-    const handleBlur = () => resetPlayerInput();
+    const handleBlur = () => resetPlayerInput('blur');
+    const handleVisibility = () => {
+      if (document.hidden) {
+        resetPlayerInput('visibility:hidden');
+      }
+    };
 
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp);
     window.addEventListener('blur', handleBlur);
-    document.addEventListener('visibilitychange', handleBlur);
+    document.addEventListener('visibilitychange', handleVisibility);
 
     return () => {
-      resetPlayerInput();
+      resetPlayerInput('hudUnmount');
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
       window.removeEventListener('blur', handleBlur);
-      document.removeEventListener('visibilitychange', handleBlur);
+      document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, []);
 
@@ -181,30 +194,56 @@ export function ArenaHud() {
           </div>
         </div>
 
-        {/* Small "انزل" button directly below counters when driving & almost stopped */}
+        {/* Small "انزل" and stuck "رجّع الفان" buttons directly below counters while driving */}
         {showControls && playerMode === 'driving' && (
-          <AnimatePresence>
-            {canExitVan && (
-              <motion.div
-                key="exit-van-btn"
-                initial={{ opacity: 0, scale: 0.85, y: -8 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.85, y: -6 }}
-                transition={{ duration: 0.15 }}
-                className="pointer-events-auto"
-              >
-                <ChunkyButton
-                  variant="gold"
-                  size="sm"
-                  soundKey="back"
-                  icon={<LogOut className="h-5 w-5" strokeWidth={2.6} />}
-                  onClick={triggerVehicleToggle}
+          <div className="flex flex-col items-start gap-2">
+            <AnimatePresence>
+              {canExitVan && (
+                <motion.div
+                  key="exit-van-btn"
+                  initial={{ opacity: 0, scale: 0.85, y: -8 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.85, y: -6 }}
+                  transition={{ duration: 0.15 }}
+                  className="pointer-events-auto"
                 >
-                  {STREET_TEXT.exitVan}
-                </ChunkyButton>
-              </motion.div>
-            )}
-          </AnimatePresence>
+                  <ChunkyButton
+                    variant="gold"
+                    size="sm"
+                    soundKey="back"
+                    icon={<LogOut className="h-5 w-5" strokeWidth={2.6} />}
+                    onClick={triggerVehicleToggle}
+                  >
+                    {STREET_TEXT.exitVan}
+                  </ChunkyButton>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            <AnimatePresence>
+              {vanStuck && (
+                <motion.div
+                  key="reset-van-btn"
+                  initial={{ opacity: 0, scale: 0.85, y: -8 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.85, y: -6 }}
+                  transition={{ duration: 0.15 }}
+                  className="pointer-events-auto"
+                >
+                  <ChunkyButton
+                    variant="paprika"
+                    size="sm"
+                    soundKey="click"
+                    hapticStyle="medium"
+                    icon={<RotateCcw className="h-5 w-5" strokeWidth={2.6} />}
+                    onClick={triggerResetVan}
+                  >
+                    {STREET_TEXT.resetVan}
+                  </ChunkyButton>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
         )}
       </div>
 
@@ -351,6 +390,9 @@ export function ArenaHud() {
 
       {/* DRIVING CONTROLS (pedals bottom-left, steering bottom-right) */}
       {showControls && playerMode === 'driving' && <DrivingControls />}
+
+      {/* Optional live input debug overlay (toggle in src/config/gameConfig.ts) */}
+      <InputDebugOverlay />
 
       {/* 10-slot Van Unload Panel */}
       <VanUnloadPanel />

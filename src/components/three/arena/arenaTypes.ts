@@ -11,6 +11,7 @@ export interface ArenaRuntimeRefs {
 
   vanPos: { x: number; y: number; z: number };
   vanYaw: number;
+  vanPitch: number;
   vanSpeed: number;
 
   camForward: { x: number; z: number };
@@ -36,6 +37,7 @@ export function createArenaRuntimeRefs(): ArenaRuntimeRefs {
       z: WORLD_MODELS.van.spawnPosition[2],
     },
     vanYaw: WORLD_MODELS.van.spawnYaw,
+    vanPitch: 0,
     vanSpeed: 0,
 
     camForward: { x: 0, z: 1 },

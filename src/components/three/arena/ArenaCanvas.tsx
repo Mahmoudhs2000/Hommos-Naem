@@ -1,18 +1,69 @@
-import { Suspense, useMemo, useState } from 'react';
-import { Canvas } from '@react-three/fiber';
+import { Suspense, useMemo, useRef, useState } from 'react';
+import { Canvas, useFrame } from '@react-three/fiber';
 import { Physics } from '@react-three/rapier';
 import * as THREE from 'three';
 import { STREET_WORLD, WORLD_CAMERA } from '@/src/config/streetConfig';
 import { ARABIC_TEXT, PALETTE, RENDER_CONFIG } from '@/src/config/gameConfig';
+import { TOWN_LAYOUT } from '@/src/config/townLayout';
 import { useGameStore } from '@/src/store/gameStore';
 import { detectSoftwareGl } from '@/src/components/three/utils/isSoftwareGl';
 import { GoldenHourSky } from '@/src/components/three/GoldenHourSky';
 import { RoomEnvLight } from '@/src/components/three/RoomEnvLight';
-import { SyrianStreetEnvironment } from '@/src/components/three/world/SyrianStreetEnvironment';
+import { TownEnvironment } from '@/src/components/three/world/TownEnvironment';
 import { ArenaCameraRig } from './ArenaCameraRig';
 import { PlayerController } from './PlayerController';
 import { VanController } from './VanController';
-import { createArenaRuntimeRefs } from './arenaTypes';
+import { type ArenaRuntimeRefs, createArenaRuntimeRefs } from './arenaTypes';
+
+/**
+ * Moves the single directional key light with the active player/van position
+ * (snapped to a 2m grid) so crisp shadows follow you everywhere across town.
+ */
+function FollowShadowLight({
+  enableShadows,
+  shadowSize,
+  runtimeRefs,
+}: {
+  enableShadows: boolean;
+  shadowSize: number;
+  runtimeRefs: ArenaRuntimeRefs;
+}) {
+  const lightRef = useRef<THREE.DirectionalLight>(null);
+  const playerMode = useGameStore((s) => s.playerMode);
+  const ext = TOWN_LAYOUT.performance.shadowExtent;
+
+  useFrame(() => {
+    const light = lightRef.current;
+    if (!light) return;
+    const focus = playerMode === 'driving' ? runtimeRefs.vanPos : runtimeRefs.manPos;
+    const sx = Math.round(focus.x / 2) * 2;
+    const sy = Math.round(focus.y / 2) * 2;
+    const sz = Math.round(focus.z / 2) * 2;
+    light.position.set(sx + 20, sy + 32, sz + 18);
+    light.target.position.set(sx, sy, sz);
+    light.target.updateMatrixWorld();
+  });
+
+  return (
+    <directionalLight
+      ref={lightRef}
+      position={[20, 32, 18]}
+      color="#FFD696"
+      intensity={2.25}
+      castShadow={enableShadows}
+      shadow-mapSize-width={shadowSize}
+      shadow-mapSize-height={shadowSize}
+      shadow-camera-left={-ext}
+      shadow-camera-right={ext}
+      shadow-camera-top={ext}
+      shadow-camera-bottom={-ext}
+      shadow-camera-near={2}
+      shadow-camera-far={110}
+      shadow-bias={-0.0006}
+      shadow-normalBias={0.04}
+    />
+  );
+}
 
 export function ArenaCanvas() {
   const graphicsQuality = useGameStore((s) => s.settings.graphicsQuality);
@@ -34,6 +85,7 @@ export function ArenaCanvas() {
 
   const enableShadows = quality.shadows && !isSoftwareGl;
   const shadowSize = quality.shadowMapSize;
+  const perf = TOWN_LAYOUT.performance;
 
   const runtimeRefs = useMemo(() => createArenaRuntimeRefs(), [worldSessionId]);
 
@@ -51,16 +103,18 @@ export function ArenaCanvas() {
   }
 
   return (
-    <div className="fixed inset-0 h-full w-full" aria-hidden="true">
+    <div className="touch-control-surface fixed inset-0 h-full w-full" aria-hidden="true">
       <Canvas
         key={worldSessionId}
+        className="touch-control-surface"
+        style={{ touchAction: 'none' }}
         frameloop={isAppHidden ? 'never' : 'always'}
         dpr={pixelRatio}
         shadows={enableShadows ? 'soft' : false}
         camera={{
           fov: WORLD_CAMERA.fov,
           near: WORLD_CAMERA.near,
-          far: WORLD_CAMERA.far,
+          far: perf.cameraFar,
           position: [2.5, 3.6, 5.5],
         }}
         gl={{
@@ -89,31 +143,20 @@ export function ArenaCanvas() {
         }}
       >
         <color attach="background" args={[PALETTE.fogColor]} />
-        <fog attach="fog" args={[PALETTE.fogColor, 42, 128]} />
+        <fog attach="fog" args={[PALETTE.fogColor, perf.fogNear, perf.fogFar]} />
 
         <GoldenHourSky />
         <RoomEnvLight />
 
         <hemisphereLight args={['#B8D0F0', '#C98A52', 0.88]} />
-        <directionalLight
-          position={[18, 28, 18]}
-          color="#FFD696"
-          intensity={2.25}
-          castShadow={enableShadows}
-          shadow-mapSize-width={shadowSize}
-          shadow-mapSize-height={shadowSize}
-          shadow-camera-left={-36}
-          shadow-camera-right={36}
-          shadow-camera-top={36}
-          shadow-camera-bottom={-36}
-          shadow-camera-near={2}
-          shadow-camera-far={95}
-          shadow-bias={-0.0005}
-          shadow-normalBias={0.03}
+        <FollowShadowLight
+          enableShadows={enableShadows}
+          shadowSize={shadowSize}
+          runtimeRefs={runtimeRefs}
         />
 
         {quality.enableRimLight && (
-          <directionalLight position={[-14, 12, -24]} color="#FFA95C" intensity={0.78} />
+          <directionalLight position={[-18, 16, -28]} color="#FFA95C" intensity={0.74} />
         )}
 
         <Suspense fallback={null}>
@@ -122,7 +165,7 @@ export function ArenaCanvas() {
             paused={worldPaused || isAppHidden}
             timeStep={1 / 60}
           >
-            <SyrianStreetEnvironment enableShadows={enableShadows} />
+            <TownEnvironment enableShadows={enableShadows} />
             <VanController enableShadows={enableShadows} runtimeRefs={runtimeRefs} />
             <PlayerController enableShadows={enableShadows} runtimeRefs={runtimeRefs} />
           </Physics>

@@ -4,11 +4,14 @@ import { CuboidCollider, type RapierRigidBody, RigidBody } from '@react-three/ra
 import * as THREE from 'three';
 import { MODEL_PATHS } from '@/src/config/assets';
 import { getDifficultyConfig } from '@/src/config/difficulty';
+import { STREET_TEXT, WORLD_MODELS } from '@/src/config/streetConfig';
 import {
-  STREET_TEXT,
-  STREET_WORLD,
-  WORLD_MODELS,
-} from '@/src/config/streetConfig';
+  findNearestRoadPoint,
+  getGroundHeight,
+  getGroundNormal,
+  isPointInDrivableArea,
+  TOWN_LAYOUT,
+} from '@/src/config/townLayout';
 import { useGameStore } from '@/src/store/gameStore';
 import { getDrivingInput } from '@/src/store/playerInput';
 import { ModelErrorBoundary } from '@/src/components/three/ModelErrorBoundary';
@@ -22,33 +25,20 @@ interface VanControllerProps {
 }
 
 const _quat = new THREE.Quaternion();
-const _yAxis = new THREE.Vector3(0, 1, 0);
+const _euler = new THREE.Euler(0, 0, 0, 'YXZ');
+const _normal = { x: 0, y: 1, z: 0 };
 
-/**
- * Checks whether a world-space exit candidate is inside the street/plaza bounds
- * and clear of the central turnaround fountains.
- */
-function isExitSpotClear(x: number, z: number): boolean {
-  const margin = getDifficultyConfig().driving.exitWallMargin;
-  const { halfLength, streetSpanHalf, plazaRadius, fountainRadius } = STREET_WORLD;
-
-  // Inside straight street bounds
-  if (Math.abs(z) <= halfLength - 14) {
-    return Math.abs(x) <= streetSpanHalf - margin;
-  }
-
-  // Inside north or south circular turning plaza
-  const plazaCenterZ = z < 0 ? -halfLength : halfLength;
-  const distFromCenter = Math.hypot(x, z - plazaCenterZ);
-  return distFromCenter <= plazaRadius - margin && distFromCenter >= fountainRadius + 0.9;
-}
-
-function findSafeExitSpot(vanX: number, vanZ: number, vanYaw: number): {
+function findSafeExitSpot(
+  vanX: number,
+  vanZ: number,
+  vanYaw: number,
+): {
   x: number;
   y: number;
   z: number;
   yaw: number;
 } {
+  const margin = getDifficultyConfig().driving.exitWallMargin;
   const sinY = Math.sin(vanYaw);
   const cosY = Math.cos(vanYaw);
   const candidates: [number, number, number][] = [
@@ -59,32 +49,34 @@ function findSafeExitSpot(vanX: number, vanZ: number, vanYaw: number): {
   for (const [lx, , lz] of candidates) {
     const wx = vanX + lx * cosY + lz * sinY;
     const wz = vanZ - lx * sinY + lz * cosY;
-    if (isExitSpotClear(wx, wz)) {
-      return { x: wx, y: 0.08, z: wz, yaw: vanYaw };
+    if (isPointInDrivableArea(wx, wz, margin)) {
+      return { x: wx, y: getGroundHeight(wx, wz) + 0.08, z: wz, yaw: vanYaw };
     }
   }
 
-  const limitX = STREET_WORLD.streetSpanHalf - 2.0;
-  return {
-    x: Math.max(-limitX, Math.min(limitX, vanX)),
-    y: 0.08,
-    z: vanZ + 3.0,
-    yaw: vanYaw,
-  };
+  const nearest = findNearestRoadPoint(vanX, vanZ);
+  return { x: nearest.x, y: nearest.y, z: nearest.z, yaw: vanYaw };
 }
 
 export function VanController({ enableShadows, runtimeRefs }: VanControllerProps) {
   const rigidBodyRef = useRef<RapierRigidBody>(null);
   const chassisRef = useRef<THREE.Group>(null);
   const speedRef = useRef(0);
-  const yawRef = useRef(WORLD_MODELS.van.spawnYaw);
+  const yawRef = useRef<number>(WORLD_MODELS.van.spawnYaw);
+  const pitchRef = useRef(0);
   const lastCanExitRef = useRef(true);
   const lastToggleRef = useRef(0);
+  const lastResetRef = useRef(0);
+  const stuckTimerRef = useRef(0);
+  const lastStuckRef = useRef(false);
+  const lastGravityScaleRef = useRef(1);
 
   const playerMode = useGameStore((s) => s.playerMode);
   const worldPaused = useGameStore((s) => s.worldPaused);
   const vehicleToggleTick = useGameStore((s) => s.vehicleToggleTick);
+  const resetVanTick = useGameStore((s) => s.resetVanTick);
   const setCanExitVan = useGameStore((s) => s.setCanExitVan);
+  const setVanStuck = useGameStore((s) => s.setVanStuck);
   const setPlayerMode = useGameStore((s) => s.setPlayerMode);
   const showToast = useGameStore((s) => s.showToast);
 
@@ -103,12 +95,14 @@ export function VanController({ enableShadows, runtimeRefs }: VanControllerProps
     }
 
     if (state.playerMode === 'onFoot' && state.canEnterVan) {
-      // Player cannot enter the van while carrying hummus plates
       if (state.handsPlates.length > 0) {
         showToast(STREET_TEXT.mustDropPlatesToast);
         return;
       }
       speedRef.current = 0;
+      stuckTimerRef.current = 0;
+      lastStuckRef.current = false;
+      setVanStuck(false);
       setPlayerMode('driving');
       return;
     }
@@ -121,9 +115,47 @@ export function VanController({ enableShadows, runtimeRefs }: VanControllerProps
       );
       runtimeRefs.pendingManSpawn = spot;
       speedRef.current = 0;
+      stuckTimerRef.current = 0;
+      lastStuckRef.current = false;
+      setVanStuck(false);
       setPlayerMode('onFoot');
     }
-  }, [vehicleToggleTick, runtimeRefs, setPlayerMode, showToast]);
+  }, [vehicleToggleTick, runtimeRefs, setPlayerMode, setVanStuck, showToast]);
+
+  // Handle "رجّع الفان" recovery — returns van to nearest road WITHOUT losing plates
+  useEffect(() => {
+    if (resetVanTick === 0 || resetVanTick === lastResetRef.current) {
+      return;
+    }
+    lastResetRef.current = resetVanTick;
+
+    const rb = rigidBodyRef.current;
+    if (!rb) {
+      return;
+    }
+    const target = findNearestRoadPoint(runtimeRefs.vanPos.x, runtimeRefs.vanPos.z);
+    speedRef.current = 0;
+    pitchRef.current = 0;
+    yawRef.current = target.yaw;
+    stuckTimerRef.current = 0;
+    lastStuckRef.current = false;
+
+    _euler.set(0, target.yaw, 0);
+    _quat.setFromEuler(_euler);
+    rb.setTranslation({ x: target.x, y: target.y, z: target.z }, true);
+    rb.setRotation({ x: _quat.x, y: _quat.y, z: _quat.z, w: _quat.w }, true);
+    rb.setLinvel({ x: 0, y: 0, z: 0 }, true);
+
+    runtimeRefs.vanPos.x = target.x;
+    runtimeRefs.vanPos.y = target.y;
+    runtimeRefs.vanPos.z = target.z;
+    runtimeRefs.vanYaw = target.yaw;
+    runtimeRefs.vanPitch = 0;
+    runtimeRefs.vanSpeed = 0;
+
+    setVanStuck(false);
+    showToast(STREET_TEXT.resetVanToast);
+  }, [resetVanTick, runtimeRefs, setVanStuck, showToast]);
 
   useFrame((_, delta) => {
     const rb = rigidBodyRef.current;
@@ -137,9 +169,11 @@ export function VanController({ enableShadows, runtimeRefs }: VanControllerProps
     let speed = speedRef.current;
     let bodyPitch = 0;
     let bodyRoll = 0;
+    let hasInput = false;
 
     if (isDriving) {
       const { throttle, brake, steer } = getDrivingInput();
+      hasInput = throttle > 0.05 || brake > 0.05;
 
       if (throttle > 0.01) {
         if (speed < 0) {
@@ -190,29 +224,76 @@ export function VanController({ enableShadows, runtimeRefs }: VanControllerProps
       }
     }
 
-    speedRef.current = speed;
-
-    _quat.setFromAxisAngle(_yAxis, yawRef.current);
-    rb.setRotation({ x: _quat.x, y: _quat.y, z: _quat.z, w: _quat.w }, true);
+    const pos = rb.translation();
+    const groundY = getGroundHeight(pos.x, pos.z);
+    getGroundNormal(pos.x, pos.z, _normal);
 
     const forwardX = Math.sin(yawRef.current);
     const forwardZ = Math.cos(yawRef.current);
-    const currentVel = rb.linvel();
 
+    // Exact slope angle along the van's current forward heading
+    // Positive dy/ds (climbing uphill) -> negative rotation around local X tilts nose UP
+    const dyDs =
+      _normal.y > 0.05
+        ? -(_normal.x * forwardX + _normal.z * forwardZ) / _normal.y
+        : 0;
+    const rawSlopePitch = Math.atan(dyDs);
+    const targetPitch = Math.max(-0.32, Math.min(0.32, -rawSlopePitch));
+    const pitchAlpha = 1 - Math.exp(-12 * dt);
+    pitchRef.current += (targetPitch - pitchRef.current) * pitchAlpha;
+
+    // Align collider cleanly with yaw + slope pitch (prevents ramp edge catching & flipping)
+    _euler.set(pitchRef.current, yawRef.current, 0);
+    _quat.setFromEuler(_euler);
+    rb.setRotation({ x: _quat.x, y: _quat.y, z: _quat.z, w: _quat.w }, true);
+
+    const currentVel = rb.linvel();
+    const planarSpeed = Math.hypot(currentVel.x, currentVel.z);
     const achievedForwardSpeed = currentVel.x * forwardX + currentVel.z * forwardZ;
-    if (Math.abs(speed) > 1.5 && Math.abs(achievedForwardSpeed) < Math.abs(speed) * 0.45) {
+
+    if (Math.abs(speed) > 1.5 && Math.abs(achievedForwardSpeed) < Math.abs(speed) * 0.4) {
       speed = achievedForwardSpeed;
     }
 
-    rb.setLinvel({ x: forwardX * speed, y: currentVel.y, z: forwardZ * speed }, true);
+    const heightAboveGround = pos.y - groundY;
+    const onOrNearGround = heightAboveGround <= 0.45 && heightAboveGround >= -0.6;
+    const isStoppedOnGround = Math.abs(speed) < 0.06 && !hasInput && onOrNearGround;
 
-    const pos = rb.translation();
+    // Prevent sliding backward down hills when stopped (toggle gravityScale cleanly)
+    const desiredGravity = isStoppedOnGround ? 0 : 1;
+    if (desiredGravity !== lastGravityScaleRef.current) {
+      lastGravityScaleRef.current = desiredGravity;
+      rb.setGravityScale(desiredGravity, true);
+    }
+
+    if (isStoppedOnGround) {
+      speed = 0;
+      rb.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    } else {
+      const cosSlope = Math.cos(rawSlopePitch);
+      const sinSlope = Math.sin(rawSlopePitch);
+      const vx = forwardX * cosSlope * speed;
+      const vz = forwardZ * cosSlope * speed;
+      // Follow slope tangent cleanly & gently stick to road crest so the van never flies
+      let vy = currentVel.y;
+      if (onOrNearGround) {
+        const slopeVy = sinSlope * speed;
+        const heightError = groundY - pos.y;
+        vy = slopeVy + Math.max(-6, Math.min(6, heightError * 14));
+      }
+      rb.setLinvel({ x: vx, y: vy, z: vz }, true);
+    }
+
+    speedRef.current = speed;
+
     runtimeRefs.vanPos.x = pos.x;
     runtimeRefs.vanPos.y = pos.y;
     runtimeRefs.vanPos.z = pos.z;
     runtimeRefs.vanYaw = yawRef.current;
+    runtimeRefs.vanPitch = pitchRef.current;
     runtimeRefs.vanSpeed = speed;
 
+    // Suspension pitch/roll visuals live on the inner chassis mesh
     if (chassisRef.current) {
       const alpha = 1 - Math.exp(-drivingCfg.visualTiltDamping * dt);
       chassisRef.current.rotation.x += (bodyPitch - chassisRef.current.rotation.x) * alpha;
@@ -223,6 +304,23 @@ export function VanController({ enableShadows, runtimeRefs }: VanControllerProps
     if (canExit !== lastCanExitRef.current) {
       lastCanExitRef.current = canExit;
       setCanExitVan(canExit);
+    }
+
+    // Stuck detection for "رجّع الفان" button
+    const fellBelowWorld = pos.y < groundY - TOWN_LAYOUT.stuck.fallDepthThreshold;
+    if (fellBelowWorld) {
+      stuckTimerRef.current = TOWN_LAYOUT.stuck.triggerSeconds;
+    } else if (isDriving && hasInput && planarSpeed < TOWN_LAYOUT.stuck.minSpeedThreshold) {
+      stuckTimerRef.current += dt;
+    } else if (planarSpeed >= 1.2) {
+      stuckTimerRef.current = 0;
+    }
+
+    const isStuck =
+      isDriving && (fellBelowWorld || stuckTimerRef.current >= TOWN_LAYOUT.stuck.triggerSeconds);
+    if (isStuck !== lastStuckRef.current) {
+      lastStuckRef.current = isStuck;
+      setVanStuck(isStuck);
     }
   });
 
@@ -235,9 +333,9 @@ export function VanController({ enableShadows, runtimeRefs }: VanControllerProps
       colliders={false}
       enabledRotations={[false, false, false]}
       mass={diff.mass}
-      linearDamping={0.25}
-      friction={0.1}
-      restitution={0.05}
+      linearDamping={0.18}
+      friction={0.08}
+      restitution={0.04}
     >
       <CuboidCollider
         args={WORLD_MODELS.van.colliderHalfExtents}

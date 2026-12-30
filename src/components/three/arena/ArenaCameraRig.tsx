@@ -1,7 +1,8 @@
 import { useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { STREET_WORLD, WORLD_CAMERA } from '@/src/config/streetConfig';
+import { WORLD_CAMERA } from '@/src/config/streetConfig';
+import { getGroundHeight } from '@/src/config/townLayout';
 import { useGameStore } from '@/src/store/gameStore';
 import { type ArenaRuntimeRefs } from './arenaTypes';
 
@@ -14,31 +15,17 @@ const _desiredTarget = new THREE.Vector3();
 const _currentTarget = new THREE.Vector3();
 const _camDir = new THREE.Vector3();
 
-function clampInsideStreet(pos: THREE.Vector3): void {
-  const { halfLength, streetSpanHalf, plazaRadius } = STREET_WORLD;
-  const margin = WORLD_CAMERA.wallClipMargin;
-
-  if (Math.abs(pos.z) <= halfLength - 14) {
-    const limitX = streetSpanHalf - margin;
-    pos.x = Math.max(-limitX, Math.min(limitX, pos.x));
-  } else {
-    const plazaCenterZ = pos.z < 0 ? -halfLength : halfLength;
-    const dx = pos.x;
-    const dz = pos.z - plazaCenterZ;
-    const dist = Math.hypot(dx, dz);
-    const maxR = plazaRadius - margin;
-    if (dist > maxR && dist > 0.001) {
-      pos.x = (dx / dist) * maxR;
-      pos.z = plazaCenterZ + (dz / dist) * maxR;
-    }
+function clampAboveTerrain(pos: THREE.Vector3): void {
+  const groundY = getGroundHeight(pos.x, pos.z);
+  const minAllowedY = groundY + WORLD_CAMERA.minHeight;
+  if (pos.y < minAllowedY) {
+    pos.y = minAllowedY;
   }
-
-  pos.y = Math.max(WORLD_CAMERA.minHeight, pos.y);
 }
 
 /**
  * Smooth frame-rate-independent third-person follow camera for both
- * `onFoot` and `driving` modes along the 200-unit Syrian street & roundabouts.
+ * `onFoot` and `driving` modes across the entire small town & hillside slopes.
  */
 export function ArenaCameraRig({ runtimeRefs }: ArenaCameraRigProps) {
   const { camera } = useThree();
@@ -54,14 +41,17 @@ export function ArenaCameraRig({ runtimeRefs }: ArenaCameraRigProps) {
       const forwardX = Math.sin(runtimeRefs.vanYaw);
       const forwardZ = Math.cos(runtimeRefs.vanYaw);
 
+      // Gentle pitch offset so uphill/downhill driving always shows the road ahead
+      const slopeLift = Math.sin(runtimeRefs.vanPitch) * 2.4;
+
       _desiredPos.set(
         runtimeRefs.vanPos.x - forwardX * cfg.distance,
-        runtimeRefs.vanPos.y + cfg.height,
+        runtimeRefs.vanPos.y + cfg.height + slopeLift,
         runtimeRefs.vanPos.z - forwardZ * cfg.distance,
       );
       _desiredTarget.set(
         runtimeRefs.vanPos.x + forwardX * cfg.lookAheadDistance,
-        runtimeRefs.vanPos.y + cfg.lookAtHeight,
+        runtimeRefs.vanPos.y + cfg.lookAtHeight - slopeLift * 0.55,
         runtimeRefs.vanPos.z + forwardZ * cfg.lookAheadDistance,
       );
     } else {
@@ -81,7 +71,7 @@ export function ArenaCameraRig({ runtimeRefs }: ArenaCameraRigProps) {
       );
     }
 
-    clampInsideStreet(_desiredPos);
+    clampAboveTerrain(_desiredPos);
 
     if (!initializedRef.current) {
       camera.position.copy(_desiredPos);
@@ -94,7 +84,7 @@ export function ArenaCameraRig({ runtimeRefs }: ArenaCameraRigProps) {
       const targetAlpha = 1 - Math.exp(-cfg.targetDamping * dt);
 
       camera.position.lerp(_desiredPos, posAlpha);
-      clampInsideStreet(camera.position);
+      clampAboveTerrain(camera.position);
 
       _currentTarget.lerp(_desiredTarget, targetAlpha);
       camera.lookAt(_currentTarget);

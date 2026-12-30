@@ -3,6 +3,7 @@ import { AnimatePresence } from 'framer-motion';
 import { audioManager } from '@/src/services/audio';
 import { platform } from '@/src/services/platform';
 import { useGameStore } from '@/src/store/gameStore';
+import { resetPlayerInput } from '@/src/store/playerInput';
 import { MainMenuCanvas } from '@/src/components/three/MainMenuCanvas';
 import { HowToPlaySheet } from '@/src/components/ui/HowToPlaySheet';
 import { RotateOverlay } from '@/src/components/ui/RotateOverlay';
@@ -19,8 +20,18 @@ export default function App() {
     platform.init();
     void platform.lockLandscape();
 
+    const preventDefault = (event: Event) => {
+      event.preventDefault();
+    };
+    document.addEventListener('contextmenu', preventDefault);
+    document.addEventListener('selectstart', preventDefault);
+    document.addEventListener('dragstart', preventDefault);
+
     const unsubVisibility = platform.onVisibilityChange((hidden) => {
       setAppHidden(hidden);
+      if (hidden) {
+        resetPlayerInput('background');
+      }
     });
 
     const unsubBack = platform.onBackButton(() => {
@@ -43,6 +54,9 @@ export default function App() {
     });
 
     return () => {
+      document.removeEventListener('contextmenu', preventDefault);
+      document.removeEventListener('selectstart', preventDefault);
+      document.removeEventListener('dragstart', preventDefault);
       unsubVisibility();
       unsubBack();
       platform.destroy();
@@ -51,6 +65,7 @@ export default function App() {
   }, [setAppHidden]);
 
   useEffect(() => {
+    resetPlayerInput(`screen:${screen}`);
     if (screen === 'menu') {
       audioManager.playMusic('menuMusic');
     }
@@ -60,8 +75,6 @@ export default function App() {
     <div
       dir="rtl"
       className="relative h-full w-full overflow-hidden bg-[#1F2A44] select-none"
-      onContextMenu={(event) => event.preventDefault()}
-      onDragStart={(event) => event.preventDefault()}
     >
       {/* Keep the live golden-hour menu street mounted for loading & menu,
           and unmount it during gameplay so only one WebGL context runs on mobile. */}

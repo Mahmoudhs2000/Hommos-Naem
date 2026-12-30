@@ -99,6 +99,11 @@ export const RENDER_CONFIG = {
   loadingFinishDelayMs: 320,
 } as const;
 
+export const DEBUG_CONFIG = {
+  /** Set to true to display live pointer & input state over the game screen */
+  showInputOverlay: false,
+} as const;
+
 export const ARABIC_TEXT = {
   gameTitle: 'حمص ناعم',
   gameSubtitle: 'توصيل طازج بالحارة',

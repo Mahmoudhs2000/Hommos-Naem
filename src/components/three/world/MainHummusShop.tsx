@@ -9,8 +9,9 @@ interface MainHummusShopProps {
 }
 
 /**
- * Damascene main hummus shop with open front, striped awning, warm glowing interior,
- * wooden serving counter displaying hummus plates, and large Arabic CanvasTexture sign:
+ * Damascene main hummus shop with open front, compact striped awning, warm glowing
+ * interior, wooden serving counter with hummus plates, and a large unobstructed
+ * Arabic CanvasTexture sign mounted cleanly ABOVE the awning facing the street:
  * "بعمرو الحمص ما اجا ناعم"
  */
 export function MainHummusShop({ enableShadows }: MainHummusShopProps) {
@@ -28,32 +29,49 @@ export function MainHummusShop({ enableShadows }: MainHummusShopProps) {
             position={[0, height / 2, 0]}
           />
           {/* Back stone wall */}
-          <mesh position={[-depth / 2 + 0.35, height / 2, 0]} castShadow={enableShadows} receiveShadow={enableShadows}>
+          <mesh
+            position={[-depth / 2 + 0.35, height / 2, 0]}
+            castShadow={enableShadows}
+            receiveShadow={enableShadows}
+          >
             <boxGeometry args={[0.7, height, width]} />
             <meshStandardMaterial color={PALETTE.sandstoneC} roughness={0.86} />
           </mesh>
           {/* Side walls */}
-          <mesh position={[0, height / 2, -width / 2 + 0.35]} castShadow={enableShadows} receiveShadow={enableShadows}>
+          <mesh
+            position={[0, height / 2, -width / 2 + 0.35]}
+            castShadow={enableShadows}
+            receiveShadow={enableShadows}
+          >
             <boxGeometry args={[depth, height, 0.7]} />
             <meshStandardMaterial color={PALETTE.sandstoneB} roughness={0.86} />
           </mesh>
-          <mesh position={[0, height / 2, width / 2 - 0.35]} castShadow={enableShadows} receiveShadow={enableShadows}>
+          <mesh
+            position={[0, height / 2, width / 2 - 0.35]}
+            castShadow={enableShadows}
+            receiveShadow={enableShadows}
+          >
             <boxGeometry args={[depth, height, 0.7]} />
             <meshStandardMaterial color={PALETTE.sandstoneB} roughness={0.86} />
           </mesh>
         </RigidBody>
 
-        {/* Ablaq stone courses on upper front facade */}
-        <mesh position={[depth / 2 - 0.3, 5.2, 0]} castShadow={enableShadows} receiveShadow={enableShadows}>
-          <boxGeometry args={[0.65, 4.1, width]} />
+        {/* Ablaq stone upper front facade framing the shop sign cleanly */}
+        <mesh
+          position={[depth / 2 - 0.3, 5.8, 0]}
+          castShadow={enableShadows}
+          receiveShadow={enableShadows}
+        >
+          <boxGeometry args={[0.65, 4.8, width]} />
           <meshStandardMaterial color={PALETTE.sandstoneC} roughness={0.85} />
         </mesh>
-        <mesh position={[depth / 2 - 0.24, 4.35, 0]}>
-          <boxGeometry args={[0.68, 0.32, width + 0.08]} />
+        {/* Decorative stone stringcourses placed cleanly BELOW and ABOVE the sign */}
+        <mesh position={[depth / 2 - 0.24, 3.68, 0]}>
+          <boxGeometry args={[0.68, 0.28, width + 0.08]} />
           <meshStandardMaterial color="#8A6C56" roughness={0.88} />
         </mesh>
-        <mesh position={[depth / 2 - 0.24, 6.25, 0]}>
-          <boxGeometry args={[0.68, 0.32, width + 0.08]} />
+        <mesh position={[depth / 2 - 0.24, 6.22, 0]}>
+          <boxGeometry args={[0.68, 0.28, width + 0.08]} />
           <meshStandardMaterial color="#8A6C56" roughness={0.88} />
         </mesh>
 
@@ -63,15 +81,15 @@ export function MainHummusShop({ enableShadows }: MainHummusShopProps) {
           <meshStandardMaterial color={PALETTE.parsleyGreen} roughness={0.8} />
         </mesh>
 
-        {/* Upper Damascene wooden balcony windows */}
+        {/* Upper Damascene windows placed well ABOVE the sign */}
         {[-3.2, 0, 3.2].map((wz, i) => (
-          <group key={i} position={[depth / 2 + 0.05, 5.55, wz]}>
+          <group key={i} position={[depth / 2 + 0.05, 7.15, wz]}>
             <mesh>
-              <boxGeometry args={[0.14, 1.4, 1.1]} />
+              <boxGeometry args={[0.14, 1.15, 1.1]} />
               <meshStandardMaterial color="#4A3525" roughness={0.78} />
             </mesh>
             <mesh position={[0.04, 0, 0]}>
-              <boxGeometry args={[0.08, 1.12, 0.84]} />
+              <boxGeometry args={[0.08, 0.9, 0.84]} />
               <meshStandardMaterial
                 color="#FFD994"
                 emissive="#E89B3C"
@@ -105,9 +123,9 @@ export function MainHummusShop({ enableShadows }: MainHummusShopProps) {
         ))}
         {/* Hanging brass/amber pendant lamps inside the shop */}
         {[-2.8, 0, 2.8].map((lz, i) => (
-          <group key={i} position={[0.9, 2.95, lz]}>
-            <mesh position={[0, 0.35, 0]}>
-              <cylinderGeometry args={[0.03, 0.03, 0.7, 6]} />
+          <group key={i} position={[0.9, 2.85, lz]}>
+            <mesh position={[0, 0.32, 0]}>
+              <cylinderGeometry args={[0.03, 0.03, 0.64, 6]} />
               <meshStandardMaterial color="#2C241E" roughness={0.6} />
             </mesh>
             <mesh>
@@ -124,33 +142,37 @@ export function MainHummusShop({ enableShadows }: MainHummusShopProps) {
 
         {/* Large corner shop wooden columns framing the open front */}
         {[-width / 2 + 0.45, width / 2 - 0.45].map((cz, i) => (
-          <mesh key={i} position={[depth / 2 - 0.3, 1.85, cz]} castShadow={enableShadows}>
-            <boxGeometry args={[0.68, 3.7, 0.68]} />
+          <mesh key={i} position={[depth / 2 - 0.3, 1.75, cz]} castShadow={enableShadows}>
+            <boxGeometry args={[0.68, 3.5, 0.68]} />
             <meshStandardMaterial color="#6B4427" roughness={0.78} />
           </mesh>
         ))}
 
-        {/* Striped parsley-green & tahini-cream fabric awning */}
-        <group position={[depth / 2 + 1.15, 3.28, 0]}>
-          <mesh rotation={[0, 0, -0.32]} castShadow={enableShadows}>
-            <boxGeometry args={[2.55, 0.12, width - 0.2]} />
+        {/* Compact striped parsley-green & tahini-cream awning seated WELL BELOW the sign (top y ~3.32) */}
+        <group position={[depth / 2 + 0.88, 3.12, 0]}>
+          <mesh rotation={[0, 0, -0.22]} castShadow={enableShadows}>
+            <boxGeometry args={[1.85, 0.12, width - 0.2]} />
             <meshStandardMaterial color={PALETTE.parsleyGreen} roughness={0.84} />
           </mesh>
           {[-4.2, -2.1, 0, 2.1, 4.2].map((az, idx) => (
-            <mesh key={idx} position={[0, 0.008, az]} rotation={[0, 0, -0.32]}>
-              <boxGeometry args={[2.56, 0.126, 0.95]} />
+            <mesh key={idx} position={[0, 0.008, az]} rotation={[0, 0, -0.22]}>
+              <boxGeometry args={[1.86, 0.126, 0.95]} />
               <meshStandardMaterial color={PALETTE.tahiniCream} roughness={0.84} />
             </mesh>
           ))}
         </group>
 
-        {/* Main Arabic Shop Sign: "بعمرو الحمص ما اجا ناعم" */}
+        {/* Main Arabic Shop Sign: "بعمرو الحمص ما اجا ناعم"
+            Mounted at y = 4.95 (bottom y = 4.02, well above awning top y = 3.32), facing +X straight at the street */}
         <ArabicSignMesh
           text={SHOP_CONFIG.signText}
-          position={[depth / 2 + 0.36, 4.28, 0]}
+          position={[depth / 2 + 0.36, 4.95, 0]}
           rotation={[0, Math.PI / 2, 0]}
-          width={9.2}
-          height={1.75}
+          width={9.6}
+          height={1.85}
+          variant="shop"
+          thickness={0.26}
+          emissiveIntensity={0.32}
         />
       </group>
 

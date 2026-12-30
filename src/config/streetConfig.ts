@@ -30,7 +30,7 @@ export const SHOP_CONFIG = {
   position: [-12.5, 0, 0] as [number, number, number],
   width: 11.5, // along Z
   depth: 6.2, // along X (extends into -X)
-  height: 7.4,
+  height: 8.2,
   /** World-space point directly in front of the open counter (used for interaction distance) */
   counterInteractPoint: [-9.2, 0, 0] as [number, number, number],
   signText: 'بعمرو الحمص ما اجا ناعم',
@@ -61,8 +61,8 @@ export const WORLD_MODELS = {
       [0, 0, -3.2],
       [0, 0, 3.2],
     ] as [number, number, number][],
-    /** Parked beside the man on the road right in front of the main shop */
-    spawnPosition: [-4.4, 0.05, 0.0] as [number, number, number],
+    /** Parked beside the shop on the main road, clear of the start camera's sightline to the shop sign */
+    spawnPosition: [-4.4, 0.05, 5.2] as [number, number, number],
     spawnYaw: 0,
   },
   man: {
@@ -71,9 +71,9 @@ export const WORLD_MODELS = {
     forwardRotationY: 0,
     colliderHalfHeight: 0.56,
     colliderRadius: 0.34,
-    /** Starts on the sidewalk in front of the main shop counter */
-    spawnPosition: [-8.3, 0.08, 0.35] as [number, number, number],
-    spawnYaw: -Math.PI * 0.45,
+    /** Starts on the sidewalk facing the main shop counter & sign */
+    spawnPosition: [-8.0, 0.08, 0.35] as [number, number, number],
+    spawnYaw: -Math.PI * 0.48,
     /**
      * Inspected updated `public/models/man.glb` (`rp_nathan_animated_003_walking`):
      * Contains 1 animation clip: `'Take 001'` (walking).
@@ -105,23 +105,23 @@ export const WORLD_MODELS = {
 } as const;
 
 export const WORLD_CAMERA = {
-  fov: 48,
-  near: 0.25,
-  far: 180,
+  fov: 52,
+  near: 0.3,
+  far: 360,
   wallClipMargin: 1.05,
-  minHeight: 1.15,
+  minHeight: 1.25,
   onFoot: {
-    distance: 6.2,
-    height: 3.0,
-    lookAtHeight: 1.38,
+    distance: 8.6,
+    height: 3.15,
+    lookAtHeight: 2.85,
     positionDamping: 6.5,
     targetDamping: 9.0,
   },
   driving: {
-    distance: 9.8,
-    height: 4.35,
+    distance: 10.2,
+    height: 4.55,
     lookAtHeight: 1.55,
-    lookAheadDistance: 2.4,
+    lookAheadDistance: 2.6,
     positionDamping: 5.2,
     targetDamping: 7.8,
   },
@@ -135,6 +135,8 @@ export const TOUCH_TUNING = {
 export const STREET_TEXT = {
   enterVan: 'اركب',
   exitVan: 'انزل',
+  resetVan: 'رجّع الفان',
+  resetVanToast: 'رجّعنا الفان للطريق',
   gas: 'بنزين',
   brake: 'فرامل',
   takePlate: 'احمل صحن',
